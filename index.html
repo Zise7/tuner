@@ -1,0 +1,1789 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<title>튜너 — 기타·베이스·우쿨렐레 튜너</title>
+<meta name="description" content="휴대폰 전용 오프라인 튜너. 기타 6·7·8·12현, 클래식 기타, 베이스 4·5·6현, 우쿨렐레, 크로매틱 자동 전음. 카포, 정밀 YIN 피치 감지, 기준음 합성 재생.">
+<meta name="theme-color" content="#121417">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="튜너">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="./icon.svg">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<style>
+:root {
+  --bg: #121417;
+  --mint: #00D68F;
+  --mint-hi: #6CF5C8;
+  --text: #FFFFFF;
+  --muted: #8C939D;
+  --muted2: #AEB4BD;
+  --panel: #1F2228;
+  --panel2: #1A1D22;
+  --stroke: #2A2E35;
+  --grid: rgba(255,255,255,0.045);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body { margin: 0; padding: 0; height: 100%; }
+body {
+  background: #0A0B0D;
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans CJK KR", "Noto Sans KR", "Malgun Gothic", "Segoe UI", Roboto, sans-serif;
+  overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  touch-action: manipulation;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+}
+input, textarea { user-select: text; -webkit-user-select: text; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2px; }
+
+/* ============================== app frame ============================== */
+.app {
+  position: relative;
+  width: 100vw; height: 100vh; height: 100dvh;
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 28px 28px;
+  background-position: 12px 8px;
+  display: flex; flex-direction: column;
+  overflow: hidden;
+  overflow: clip;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (min-width: 520px) and (min-height: 600px) {
+  body { background: radial-gradient(70% 70% at 50% 32%, #1B2027 0%, #0A0B0D 100%); }
+  .app {
+    width: 390px;
+    height: min(844px, calc(100dvh - 32px));
+    border-radius: 38px;
+    border: 1px solid #2A3038;
+    box-shadow: 0 30px 80px rgba(0,0,0,.62), 0 0 0 10px rgba(255,255,255,.03);
+  }
+}
+
+/* ============================== top bar ============================== */
+.topbar {
+  flex: none;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: max(14px, env(safe-area-inset-top, 0px)) 14px 0 16px;
+}
+.brand { display: flex; align-items: center; gap: 7px; line-height: 1; }
+.brand-mark { width: 22px; height: 22px; display: block; }
+.brand-word { font-size: 23px; font-weight: 800; letter-spacing: -0.7px; color: #FFFFFF; }
+.brand-word span { color: var(--mint); }
+.top-actions { display: flex; align-items: center; gap: 9px; }
+.auto-label { font-size: 12.5px; font-weight: 600; color: #C6CBD2; margin-right: 1px; }
+.switch {
+  position: relative; width: 46px; height: 26px; border-radius: 13px;
+  background: #3A3F47; transition: background .18s ease; flex: none;
+}
+.switch .knob {
+  position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+  background: #FFFFFF; box-shadow: 0 1px 3px rgba(0,0,0,.4);
+  transition: transform .18s cubic-bezier(.3,1.4,.5,1);
+}
+.switch.on { background: var(--mint); }
+.switch.on .knob { transform: translateX(20px); }
+.icon-btn {
+  width: 34px; height: 34px; border-radius: 50%;
+  display: grid; place-items: center; color: #C6CBD2;
+  background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.07);
+  transition: background .15s;
+}
+.icon-btn:active { background: rgba(255,255,255,.12); }
+
+/* ============================== info row ============================== */
+.info-row {
+  flex: none;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 5px 14px 0 16px;
+}
+.inst-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 2px 2px 2px 0; }
+.inst-line { display: flex; align-items: center; gap: 2px; font-size: 16px; font-weight: 700; letter-spacing: -0.2px; line-height: 1.15; }
+.inst-line svg { width: 15px; height: 15px; color: #9AA1AA; margin-top: 1px; }
+.tuning-name { font-size: 12px; font-weight: 500; color: var(--muted); line-height: 1.2; }
+.capo-btn {
+  display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 12px;
+  border-radius: 16px; background: #1D2025; border: 1px solid #2C3138;
+  color: #AEB4BD; font-size: 12.5px; font-weight: 700; white-space: nowrap;
+  transition: border-color .15s, background .15s, color .15s;
+}
+.capo-btn #capoVal { font-weight: 800; color: #8A919B; letter-spacing: .2px; }
+.capo-btn.on { border-color: rgba(0,214,143,.65); background: rgba(0,214,143,.12); color: var(--mint); }
+.capo-btn.on #capoVal { color: var(--mint); }
+
+/* ============================== octave toggle (12-string) ============================== */
+.octave-row { flex: none; display: flex; justify-content: center; padding-top: 7px; }
+.seg { display: inline-flex; background: #1B1E23; border: 1px solid #2A2E35; border-radius: 16px; padding: 3px; gap: 2px; }
+.seg button { height: 26px; padding: 0 12px; border-radius: 13px; font-size: 11.5px; font-weight: 700; color: #8C939D; white-space: nowrap; transition: background .15s, color .15s; }
+.seg button.on { background: rgba(0,214,143,.16); color: var(--mint); box-shadow: inset 0 0 0 1px rgba(0,214,143,.5); }
+.seg.full { display: flex; width: 100%; border-radius: 13px; }
+.seg.full button { flex: 1; height: 36px; font-size: 12.5px; border-radius: 10px; }
+
+/* ============================== tuner meter ============================== */
+.meter { position: relative; flex: none; height: 142px; margin: 2px 12px 0; }
+.meter .sign {
+  position: absolute; top: 16px; font-size: 27px; font-weight: 700; color: #8F96A0; line-height: 1;
+  font-family: Georgia, "Times New Roman", serif; pointer-events: none;
+}
+.meter .flat { left: 14px; }
+.meter .sharp { right: 14px; }
+.meter-line {
+  position: absolute; left: 50%; top: 0; bottom: 34px; width: 1.5px; margin-left: -0.75px;
+  background: rgba(255,255,255,.16); border-radius: 1px;
+}
+.meter-tick { position: absolute; top: 76px; width: 1.5px; height: 7px; margin-left: -0.75px; background: rgba(255,255,255,.15); border-radius: 1px; }
+.bubble-wrap {
+  position: absolute; top: 10px; left: 50%; width: 0; height: 0;
+  transition: left .1s linear;
+  pointer-events: none;
+}
+.bubble {
+  position: absolute; left: -24px; top: 0; width: 48px; height: 48px; border-radius: 50%;
+  border: 3px solid #FFFFFF; background: rgba(18,20,23,.92);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 14px; font-weight: 800; letter-spacing: -0.3px; color: #FFFFFF;
+  transition: border-color .12s, box-shadow .12s, background .12s, color .12s;
+  white-space: nowrap;
+}
+.bubble-wrap.chromatic .bubble { font-size: 19px; letter-spacing: -0.6px; }
+.bubble-pin {
+  position: absolute; left: -6px; top: 46px; width: 0; height: 0;
+  border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 10px solid #FFFFFF;
+  transition: border-top-color .12s;
+}
+.bubble-wrap.idle .bubble { border-color: rgba(255,255,255,.8); }
+.bubble-wrap.in-tune .bubble {
+  border-color: var(--mint);
+  background: rgba(0,214,143,.15);
+  color: #EAFFF7;
+  box-shadow: 0 0 24px rgba(0,214,143,.78), 0 0 0 3px rgba(0,214,143,.25), inset 0 0 12px rgba(0,214,143,.28);
+}
+.bubble-wrap.in-tune .bubble-pin { border-top-color: var(--mint); }
+.tune-check {
+  position: absolute; left: 15px; top: -9px; width: 21px; height: 21px; border-radius: 50%;
+  background: var(--mint); color: #04251A; font-size: 13px; font-weight: 900;
+  display: flex; align-items: center; justify-content: center;
+  opacity: 0; transform: scale(.4); transition: opacity .14s, transform .14s;
+  box-shadow: 0 0 12px rgba(0,214,143,.85);
+}
+.bubble-wrap.in-tune .tune-check { opacity: 1; transform: scale(1); }
+.readout {
+  position: absolute; left: 0; right: 0; bottom: 4px; text-align: center;
+  font-size: 12.5px; font-weight: 600; color: var(--muted);
+  font-variant-numeric: tabular-nums; letter-spacing: .2px; white-space: nowrap;
+}
+.readout .dot { margin: 0 5px; opacity: .5; }
+.readout #centsRead { color: #C9CED4; }
+.readout #hzRead { color: #9AA1AA; }
+
+/* ============================== status pill & mic ============================== */
+.status-zone { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 2px 16px 0; }
+.pill {
+  min-height: 42px; max-width: 100%; padding: 10px 20px; border-radius: 21px;
+  background: #23262C; color: #F3F5F7; font-size: 14px; font-weight: 600; letter-spacing: -0.2px;
+  text-align: center; line-height: 1.35; border: 1px solid rgba(255,255,255,.05);
+  transition: background .15s, border-color .15s, color .15s, box-shadow .15s;
+}
+.pill.in-tune { background: rgba(0,214,143,.16); border-color: rgba(0,214,143,.55); color: #C9FCEC; }
+.pill.tappable { box-shadow: 0 0 0 1px rgba(255,255,255,.13), 0 6px 18px rgba(0,0,0,.28); cursor: pointer; }
+.mic-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11.5px; font-weight: 600; color: #7E858F;
+  padding: 2px 10px; border-radius: 10px; min-height: 20px;
+}
+.mic-dot { width: 6px; height: 6px; border-radius: 50%; background: #59606A; flex: none; }
+.mic-chip.on { color: #A7B0BA; }
+.mic-chip.on .mic-dot { background: var(--mint); box-shadow: 0 0 7px rgba(0,214,143,.85); }
+.mic-chip.err { color: #FFB86B; }
+.mic-chip.err .mic-dot { background: #FFB86B; }
+.mic-banner {
+  position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 20;
+  display: flex; gap: 10px; align-items: flex-start;
+  padding: 12px 10px 12px 14px; border-radius: 14px;
+  background: #2A2318; border: 1px solid rgba(255,190,92,.42); color: #FFDCA8;
+  font-size: 12.5px; line-height: 1.5; box-shadow: 0 14px 34px rgba(0,0,0,.5);
+  user-select: text; -webkit-user-select: text;
+}
+.mic-banner .bn-ico { flex: none; font-size: 14px; line-height: 1.25; }
+.mic-banner .bn-text { flex: 1; min-width: 0; }
+.mic-banner .bn-close { flex: none; color: #C9A56E; font-size: 13px; padding: 1px 4px; }
+
+/* ============================== headstock / wheel ============================== */
+.headstock { flex: 1 1 auto; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; padding: 2px 0 4px; }
+#hsSvg { width: 100%; height: 100%; display: block; overflow: visible; }
+#hsSvg text { font-family: inherit; }
+
+.string-btn { cursor: pointer; outline: none; }
+.string-btn .sb-circle { fill: #1E2126; stroke: #2C3138; stroke-width: 2; transition: fill .12s, stroke .12s; }
+.string-btn .sb-main { fill: #FFFFFF; font-weight: 700; font-size: 20px; text-anchor: middle; letter-spacing: -0.5px; pointer-events: none; }
+.string-btn .sb-sub { fill: #8E96A0; font-weight: 600; font-size: 9.5px; text-anchor: middle; pointer-events: none; }
+.string-btn .sb-main, .string-btn .sb-sub { user-select: none; }
+.string-btn.active .sb-circle { stroke: var(--mint); fill: rgba(0,214,143,.16); }
+.string-btn.active { filter: drop-shadow(0 0 7px rgba(0,214,143,.45)); }
+.string-btn.active .sb-sub { fill: #9BE9CD; }
+.string-btn.in-tune .sb-circle { fill: var(--mint); stroke: var(--mint); }
+.string-btn.in-tune .sb-main { fill: #052B1E; }
+.string-btn.in-tune .sb-sub { fill: rgba(5,43,30,.78); }
+.string-btn:focus-visible .sb-circle { stroke: #FFFFFF; }
+
+.string-line { fill: none; stroke: #D5DAE0; opacity: .9; stroke-linecap: round; transition: stroke .12s, opacity .12s; }
+.string-line.active { stroke: var(--mint); opacity: 1; filter: drop-shadow(0 0 3px rgba(0,214,143,.65)); }
+.string-line.in-tune { stroke: #4BF2BE; }
+
+#capoBar { transition: opacity .18s ease; }
+#capoBar[data-on="0"] { opacity: 0; }
+.capo-text { fill: #04301F; font-size: 10.5px; font-weight: 800; letter-spacing: -0.2px; }
+
+.wheel-tick { stroke: rgba(255,255,255,.22); stroke-width: 1.6; stroke-linecap: round; }
+.wheel-tick.nat { stroke: rgba(255,255,255,.52); stroke-width: 2.2; }
+.wheel-label { fill: #7E858F; font-size: 10.5px; font-weight: 700; }
+.wheel-label.nat { fill: #D6DAE0; font-size: 12px; }
+.wheel-label.active { fill: var(--mint); }
+.wheel-note { fill: #FFFFFF; font-size: 42px; font-weight: 800; letter-spacing: -1.5px; }
+.wheel-sub { fill: #8C939D; font-size: 11.5px; font-weight: 600; }
+#hsSvg.in-tune .wheel-note { fill: var(--mint); }
+#wheelNeedle path, #wheelNeedle circle { fill: #FFFFFF; transition: opacity .15s; }
+#hsSvg.in-tune #wheelNeedle path, #hsSvg.in-tune #wheelNeedle circle { fill: var(--mint); filter: drop-shadow(0 0 6px rgba(0,214,143,.8)); }
+
+/* ============================== overlays & sheets ============================== */
+.overlay {
+  position: absolute; inset: 0; z-index: 40;
+  display: flex; align-items: flex-end; justify-content: center;
+  background: rgba(4,6,8,.62); opacity: 0; pointer-events: none;
+  overflow: hidden;
+  transition: opacity .2s ease;
+}
+.overlay.open { opacity: 1; pointer-events: auto; }
+.sheet {
+  width: 100%; max-height: 86%; display: flex; flex-direction: column;
+  background: var(--panel2); border-radius: 24px 24px 0 0; border-top: 1px solid #2C3138;
+  box-shadow: 0 -20px 50px rgba(0,0,0,.5);
+  transform: translateY(103%); transition: transform .24s cubic-bezier(.2,.85,.25,1);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.overlay.open .sheet { transform: translateY(0); }
+.grip { width: 38px; height: 4px; border-radius: 2px; background: #3A4048; margin: 8px auto 2px; flex: none; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 16px 10px 20px; flex: none; }
+.sheet-head h2 { margin: 0; font-size: 16px; font-weight: 800; letter-spacing: -0.2px; }
+.close-btn { width: 32px; height: 32px; border-radius: 50%; background: #252930; color: #AEB4BD; font-size: 14px; display: grid; place-items: center; }
+.sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 16px 22px; overscroll-behavior: contain; }
+
+/* instrument sheet */
+.grp-title { font-size: 11.5px; font-weight: 700; color: #7E858F; letter-spacing: .6px; margin: 14px 4px 6px; }
+.inst-block { margin-bottom: 6px; }
+.inst-item {
+  width: 100%; display: flex; align-items: center; gap: 12px; padding: 11px 12px;
+  border-radius: 14px; text-align: left; background: var(--panel); border: 1px solid transparent;
+  transition: border-color .15s, background .15s;
+}
+.inst-item.on { border-color: rgba(0,214,143,.55); background: rgba(0,214,143,.09); }
+.inst-radio { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #4A515A; flex: none; position: relative; }
+.inst-item.on .inst-radio { border-color: var(--mint); }
+.inst-item.on .inst-radio:after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--mint); }
+.inst-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.inst-n { font-size: 14px; font-weight: 700; line-height: 1.25; }
+.inst-d { font-size: 11.5px; color: var(--muted); line-height: 1.3; }
+.inst-check { margin-left: auto; color: var(--mint); font-weight: 800; font-size: 14px; opacity: 0; }
+.inst-item.on .inst-check { opacity: 1; }
+.tuning-chips { display: flex; flex-wrap: wrap; gap: 7px; padding: 8px 4px 4px 42px; }
+.tuning-chip {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  padding: 7px 11px; border-radius: 11px; background: #23272D; border: 1px solid #2E333B;
+  font-size: 12.5px; font-weight: 700; color: #D5D9DE; text-align: left;
+  transition: border-color .12s, background .12s, color .12s;
+}
+.tuning-chip small { font-size: 9.5px; font-weight: 600; color: #7F8690; letter-spacing: .1px; line-height: 1.35; }
+.tuning-chip.on { border-color: rgba(0,214,143,.65); background: rgba(0,214,143,.13); color: #9DF1D4; }
+.tuning-chip.on small { color: rgba(157,241,212,.75); }
+
+/* capo sheet */
+.hint-line { font-size: 12px; color: var(--muted); padding: 2px 4px 10px; line-height: 1.5; }
+.capo-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding-top: 2px; }
+.capo-cell {
+  height: 52px; border-radius: 14px; background: var(--panel); border: 1px solid #2C3138;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  transition: border-color .12s, background .12s;
+}
+.capo-cell .cp-n { font-size: 15px; font-weight: 800; line-height: 1.2; }
+.capo-cell .cp-sub { font-size: 9.5px; color: #7E858F; font-weight: 600; line-height: 1.2; }
+.capo-cell.on { border-color: rgba(0,214,143,.7); background: rgba(0,214,143,.14); box-shadow: 0 0 14px rgba(0,214,143,.18); }
+.capo-cell.on .cp-n { color: var(--mint); }
+
+/* settings sheet */
+.set-block { padding: 14px 2px 12px; border-bottom: 1px solid rgba(255,255,255,.06); }
+.set-block:last-of-type { border-bottom: 0; }
+.set-title { font-size: 12.5px; font-weight: 700; color: var(--muted2); margin-bottom: 9px; display: flex; justify-content: space-between; align-items: center; }
+.set-title .val { color: var(--mint); font-weight: 800; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.a4-row { display: flex; align-items: center; gap: 7px; }
+.step-btn { width: 40px; height: 40px; border-radius: 12px; background: #23272D; border: 1px solid #2F343C; font-size: 20px; font-weight: 700; display: grid; place-items: center; color: #E5E8EC; flex: none; }
+.step-btn:active { background: #2E333A; }
+.a4-val { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 5px; height: 40px; border-radius: 12px; background: #16191D; border: 1px solid #2A2F36; }
+.a4-val input { width: 66px; background: none; border: 0; color: #FFFFFF; font-size: 20px; font-weight: 800; text-align: right; outline: none; padding: 0; font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
+.a4-val input::-webkit-outer-spin-button, .a4-val input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.a4-val .unit { font-size: 12px; color: var(--muted); font-weight: 700; }
+.reset-btn { height: 40px; padding: 0 11px; border-radius: 12px; background: #23272D; border: 1px solid #2F343C; font-size: 12px; font-weight: 800; color: #B7BDC6; flex: none; }
+.hint { font-size: 11px; color: #7E858F; padding-top: 6px; line-height: 1.4; }
+.row-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; text-align: left; }
+.sw-title { font-size: 13.5px; font-weight: 700; }
+.sens-wrap input[type="range"] { width: 100%; accent-color: var(--mint); height: 30px; display: block; }
+.sens-labels { display: flex; justify-content: space-between; font-size: 10.5px; color: #7E858F; margin-top: -2px; }
+.done-btn { width: 100%; height: 46px; border-radius: 14px; background: var(--mint); color: #04281C; font-weight: 800; font-size: 14px; margin-top: 14px; }
+.foot-note { text-align: center; font-size: 11px; color: #6E757F; padding: 12px 0 2px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<main class="app" id="app">
+
+  <header class="topbar">
+    <div class="brand" aria-label="tuner">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M8.2 3.6v8.2a3.8 3.8 0 0 0 7.6 0V3.6" fill="none" stroke="#00D68F" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M12 15.6v3.2" stroke="#00D68F" stroke-width="2.4" stroke-linecap="round"/>
+        <circle cx="12" cy="21" r="1.8" fill="#00D68F"/>
+      </svg>
+      <span class="brand-word">tu<span>ner</span></span>
+    </div>
+    <div class="top-actions">
+      <span class="auto-label" id="autoLabel">자동</span>
+      <button id="autoToggle" class="switch on" type="button" role="switch" aria-checked="true" aria-label="자동 튜닝"><span class="knob"></span></button>
+      <button id="btnSettings" class="icon-btn" type="button" aria-label="설정">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3.1"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <section class="info-row">
+    <button id="btnInstrument" class="inst-btn" type="button" aria-label="악기와 튜닝 선택">
+      <span class="inst-line"><span id="instName">기타 6현</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+      </span>
+      <span id="tuningName" class="tuning-name">스탠다드형</span>
+    </button>
+    <button id="btnCapo" class="capo-btn" type="button" aria-label="카포 프렛 선택"><span>카포</span><span id="capoVal">OFF</span></button>
+  </section>
+
+  <div class="octave-row" id="octaveRow" hidden>
+    <div class="seg" role="group" aria-label="12현 옥타브 페어 선택">
+      <button type="button" data-oct="base" class="on">기본 6현</button>
+      <button type="button" data-oct="octave">옥타브 6현</button>
+    </div>
+  </div>
+
+  <section class="meter" id="meter" aria-label="튜닝 미터">
+    <span class="sign flat" aria-hidden="true">♭</span>
+    <span class="sign sharp" aria-hidden="true">♯</span>
+    <div class="meter-line"></div>
+    <div class="meter-tick" style="left:31.25%"></div>
+    <div class="meter-tick" style="left:68.75%"></div>
+    <div class="bubble-wrap idle" id="bubbleWrap">
+      <div class="bubble" id="bubble"><span id="bubbleNote"></span></div>
+      <div class="bubble-pin"></div>
+      <div class="tune-check" id="tuneCheck">✓</div>
+    </div>
+    <div class="readout"><span id="centsRead">—</span><span class="dot">·</span><span id="hzRead">—</span></div>
+  </section>
+
+  <div class="status-zone">
+    <div id="micBanner" class="mic-banner" role="status" hidden>
+      <span class="bn-ico" aria-hidden="true">ⓘ</span>
+      <span class="bn-text" id="micBannerText"></span>
+      <button class="bn-close" id="micBannerClose" type="button" aria-label="안내 닫기">✕</button>
+    </div>
+    <button id="statusPill" class="pill tappable" type="button">줄을 튕겨 튜닝을 시작하세요</button>
+    <button id="micChip" class="mic-chip" type="button" aria-label="마이크 상태"><span class="mic-dot"></span><span id="micChipText">마이크 꺼짐 · 탭해서 켜기</span></button>
+  </div>
+
+  <section class="headstock" id="headstock" aria-label="헤드스톡과 줄 버튼">
+    <svg id="hsSvg" viewBox="0 0 360 460" preserveAspectRatio="xMidYMid meet" aria-label="헤드스톡"></svg>
+  </section>
+
+  <!-- ===== instrument / tuning sheet ===== -->
+  <div class="overlay" id="instOverlay" aria-hidden="true">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="instSheetTitle">
+      <div class="grip"></div>
+      <div class="sheet-head">
+        <h2 id="instSheetTitle">악기 · 튜닝</h2>
+        <button class="close-btn" id="instClose" type="button" aria-label="닫기">✕</button>
+      </div>
+      <div class="sheet-body" id="instBody"></div>
+    </div>
+  </div>
+
+  <!-- ===== capo sheet ===== -->
+  <div class="overlay" id="capoOverlay" aria-hidden="true">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="capoSheetTitle">
+      <div class="grip"></div>
+      <div class="sheet-head">
+        <h2 id="capoSheetTitle">카포 프렛</h2>
+        <button class="close-btn" id="capoClose" type="button" aria-label="닫기">✕</button>
+      </div>
+      <div class="sheet-body" id="capoBody"></div>
+    </div>
+  </div>
+
+  <!-- ===== settings sheet ===== -->
+  <div class="overlay" id="settingsOverlay" aria-hidden="true">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+      <div class="grip"></div>
+      <div class="sheet-head">
+        <h2 id="setTitle">설정</h2>
+        <button class="close-btn" id="settingsClose" type="button" aria-label="설정 닫기">✕</button>
+      </div>
+      <div class="sheet-body">
+        <div class="set-block">
+          <div class="set-title"><span>기준음 (A4)</span><span class="val" id="a4Show">440 Hz</span></div>
+          <div class="a4-row">
+            <button class="step-btn" id="a4Down" type="button" aria-label="A4 내리기">−</button>
+            <div class="a4-val">
+              <input id="a4Input" type="number" inputmode="decimal" min="415" max="466" step="0.5" aria-label="A4 주파수 (Hz)">
+              <span class="unit">Hz</span>
+            </div>
+            <button class="step-btn" id="a4Up" type="button" aria-label="A4 올리기">+</button>
+            <button class="reset-btn" id="a4Reset" type="button">440</button>
+          </div>
+          <div class="hint">415 ~ 466 Hz 범위 · 기본 440 Hz · ± 버튼은 0.5 Hz씩</div>
+        </div>
+        <div class="set-block">
+          <div class="set-title"><span>임시표 표기</span></div>
+          <div class="seg full" id="accSeg" role="group" aria-label="임시표 표기">
+            <button type="button" data-acc="sharp">♯ 샤프</button>
+            <button type="button" data-acc="flat">♭ 플랫</button>
+          </div>
+        </div>
+        <div class="set-block">
+          <div class="set-title"><span>정음 허용 오차</span></div>
+          <div class="seg full" id="tolSeg" role="group" aria-label="정음 허용 오차">
+            <button type="button" data-tol="2">±2 cents</button>
+            <button type="button" data-tol="3">±3 cents</button>
+            <button type="button" data-tol="5">±5 cents</button>
+          </div>
+        </div>
+        <div class="set-block">
+          <div class="row-switch">
+            <div>
+              <div class="sw-title">정음 도달 확인음</div>
+              <div class="hint">정확히 맞으면 딩동 소리로 알려줘요</div>
+            </div>
+            <button id="confirmToggle" class="switch on" type="button" role="switch" aria-checked="true" aria-label="정음 도달 확인음"><span class="knob"></span></button>
+          </div>
+        </div>
+        <div class="set-block">
+          <div class="set-title"><span>마이크 감도</span><span class="val" id="sensVal">보통 (50)</span></div>
+          <div class="sens-wrap"><input id="sensRange" type="range" min="0" max="100" step="1" value="50" aria-label="마이크 감도"></div>
+          <div class="sens-labels"><span>낮음 (둔감)</span><span>높음 (민감)</span></div>
+        </div>
+        <button class="done-btn" id="settingsDone" type="button">완료</button>
+        <div class="foot-note">모든 설정은 이 기기에 자동 저장되며, 인터넷 없이도 동작합니다.</div>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  /* =====================================================================
+     상수 · 악기 정의
+     ===================================================================== */
+  var STORAGE_KEY = 'tuner:settings:v1';
+  var NOTE_SHARP = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+  var NOTE_FLAT  = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
+
+  var INSTRUMENTS = {
+    guitar6: {
+      name: '기타 6현', group: '기타', family: 'guitar',
+      layout: { L: [0, 1, 2], R: [3, 4, 5] },
+      tunings: [
+        { id: 'standard', name: '스탠다드형', notes: [40, 45, 50, 55, 59, 64] },          /* E2 A2 D3 G3 B3 E4 */
+        { id: 'dropD',    name: '드롭 D',     notes: [38, 45, 50, 55, 59, 64] },          /* D2 A2 D3 G3 B3 E4 */
+        { id: 'eb',       name: '반음 내림 (E♭)', notes: [39, 44, 49, 54, 58, 63] },     /* D#2 G#2 C#3 F#3 A#3 D#4 */
+        { id: 'd',        name: '온음 내림 (D)',  notes: [38, 43, 48, 53, 57, 62] },     /* D2 G2 C3 F3 A3 D4 */
+        { id: 'openG',    name: '오픈 G',     notes: [38, 43, 50, 55, 59, 62] },          /* D2 G2 D3 G3 B3 D4 */
+        { id: 'openD',    name: '오픈 D',     notes: [38, 45, 50, 54, 57, 62] },          /* D2 A2 D3 F#3 A3 D4 */
+        { id: 'dadgad',   name: 'DADGAD',     notes: [38, 45, 50, 55, 57, 62] }           /* D2 A2 D3 G3 A3 D4 */
+      ]
+    },
+    guitar7: {
+      name: '기타 7현', group: '기타', family: 'guitar',
+      layout: { L: [0, 1, 2, 3], R: [4, 5, 6] },
+      tunings: [
+        { id: 'standard', name: '스탠다드형', notes: [35, 40, 45, 50, 55, 59, 64] },      /* B1 E2 A2 D3 G3 B3 E4 */
+        { id: 'dropA',    name: '드롭 A',     notes: [33, 40, 45, 50, 55, 59, 64] }       /* A1 E2 A2 D3 G3 B3 E4 */
+      ]
+    },
+    guitar8: {
+      name: '기타 8현', group: '기타', family: 'guitar',
+      layout: { L: [0, 1, 2, 3], R: [4, 5, 6, 7] },
+      tunings: [
+        { id: 'standard', name: '스탠다드형', notes: [30, 35, 40, 45, 50, 55, 59, 64] }   /* F#1 B1 E2 A2 D3 G3 B3 E4 */
+      ]
+    },
+    guitar12: {
+      name: '기타 12현', group: '기타', family: 'guitar', pairs: true,
+      layout: { L: [0, 1, 2], R: [3, 4, 5] },
+      tunings: [
+        /* 6개 코스: E2/E3 A2/A3 D3/D4 G3/G4 B3(유니슨) E4(유니슨) */
+        { id: 'standard', name: '스탠다드형', notes: [40, 45, 50, 55, 59, 64], octave: [52, 57, 62, 67, 59, 64] }
+      ]
+    },
+    classical6: {
+      name: '클래식 기타 6현', group: '기타', family: 'classical',
+      layout: { L: [0, 1, 2], R: [3, 4, 5] },
+      tunings: [
+        { id: 'standard', name: '나일론 스탠다드', notes: [40, 45, 50, 55, 59, 64] }      /* E2 A2 D3 G3 B3 E4 */
+      ]
+    },
+    bass4: {
+      name: '베이스 4현', group: '베이스', family: 'bass',
+      layout: { L: [0, 1, 2, 3], R: [] },                                              /* 4인라인 */
+      tunings: [
+        { id: 'standard', name: '스탠다드형', notes: [28, 33, 38, 43] },                 /* E1 A1 D2 G2 */
+        { id: 'dropD',    name: '드롭 D',     notes: [26, 33, 38, 43] },                 /* D1 A1 D2 G2 */
+        { id: 'eb',       name: '반음 내림 (E♭)', notes: [27, 32, 37, 42] }              /* D#1 G#1 C#2 F#2 */
+      ]
+    },
+    bass5: {
+      name: '베이스 5현', group: '베이스', family: 'bass',
+      layout: { L: [0, 1, 2], R: [3, 4] },                                             /* 3+2 */
+      tunings: [
+        { id: 'standard', name: '스탠다드형', notes: [23, 28, 33, 38, 43] },             /* B0 E1 A1 D2 G2 */
+        { id: 'dropA',    name: '드롭 A',     notes: [21, 28, 33, 38, 43] }              /* A0 E1 A1 D2 G2 */
+      ]
+    },
+    bass6: {
+      name: '베이스 6현', group: '베이스', family: 'bass',
+      layout: { L: [0, 1, 2], R: [3, 4, 5] },                                          /* 3+3 */
+      tunings: [
+        { id: 'standard', name: '스탠다드형', notes: [23, 28, 33, 38, 43, 48] }          /* B0 E1 A1 D2 G2 C3 */
+      ]
+    },
+    ukulele4: {
+      name: '우쿨렐레 4현', group: '우쿨렐레', family: 'uke',
+      layout: { L: [0, 1], R: [2, 3] },                                                /* 2+2 */
+      tunings: [
+        { id: 'highG',    name: '스탠다드 (하이 G)', notes: [67, 60, 64, 69] },          /* G4 C4 E4 A4 */
+        { id: 'lowG',     name: '로우 G',     notes: [55, 60, 64, 69] },                 /* G3 C4 E4 A4 */
+        { id: 'baritone', name: '바리톤',     notes: [50, 55, 59, 64] }                  /* D3 G3 B3 E4 */
+      ]
+    },
+    chromatic: {
+      name: '크로매틱 (자동 전음)', group: '자동 감지', family: 'wheel', chromatic: true, tunings: []
+    }
+  };
+  var INSTRUMENT_ORDER = ['guitar6', 'guitar7', 'guitar8', 'guitar12', 'classical6', 'bass4', 'bass5', 'bass6', 'ukulele4', 'chromatic'];
+  var DEFAULTS = {
+    instrument: 'guitar6', tunings: {}, capo: 0, auto: true, a4: 440,
+    accidental: 'sharp', tolerance: 3, confirmSound: true, sensitivity: 50, octave12: 'base'
+  };
+
+  /* =====================================================================
+     상태 · 유틸
+     ===================================================================== */
+  var state = null;
+  var runtime = {
+    mic: 'off', selected: null, matched: null, det: null, wrongString: false,
+    freqHist: [], silence: 0, chimeLatch: false, lastChime: 0, chimeCount: 0,
+    lastTone: null, toneSource: null, lastRms: 0
+  };
+  var audio = { ctx: null, stream: null, source: null, analyser: null, rawBuf: null, raf: 0, lastAnalyze: 0 };
+
+  function $(id) { return document.getElementById(id); }
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function midiToFreq(m, a4) { return (a4 || state.a4) * Math.pow(2, (m - 69) / 12); }
+  function freqToMidi(f, a4) { return 69 + 12 * Math.log2(f / (a4 || state.a4)); }
+  function noteIndex(midi) { return ((midi % 12) + 12) % 12; }
+  function noteOctave(midi) { return Math.floor(midi / 12) - 1; }
+  function noteNames() { return state.accidental === 'flat' ? NOTE_FLAT : NOTE_SHARP; }
+  function noteName(midi) { return noteNames()[noteIndex(midi)] + noteOctave(midi); }
+  function noteLetter(midi) { return noteNames()[noteIndex(midi)]; }
+  function median(arr) {
+    var s = arr.slice().sort(function (a, b) { return a - b; });
+    var m = s.length >> 1;
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  }
+  function findTuning(instId, tuningId) {
+    var inst = INSTRUMENTS[instId];
+    if (!inst || !inst.tunings) return null;
+    for (var i = 0; i < inst.tunings.length; i++) if (inst.tunings[i].id === tuningId) return inst.tunings[i];
+    return null;
+  }
+  function currentTuningId(instId) {
+    var id = instId || state.instrument;
+    var inst = INSTRUMENTS[id];
+    if (!inst || inst.chromatic) return null;
+    var t = state.tunings[id];
+    if (t && findTuning(id, t)) return t;
+    return inst.tunings[0].id;
+  }
+  function currentTuning() { return findTuning(state.instrument, currentTuningId()); }
+
+  function loadState() {
+    var s = {};
+    try { var raw = localStorage.getItem(STORAGE_KEY); if (raw) s = JSON.parse(raw) || {}; } catch (e) { s = {}; }
+    var out = {
+      instrument: DEFAULTS.instrument, tunings: {}, capo: DEFAULTS.capo, auto: DEFAULTS.auto,
+      a4: DEFAULTS.a4, accidental: DEFAULTS.accidental, tolerance: DEFAULTS.tolerance,
+      confirmSound: DEFAULTS.confirmSound, sensitivity: DEFAULTS.sensitivity, octave12: DEFAULTS.octave12
+    };
+    if (typeof s.instrument === 'string' && INSTRUMENTS[s.instrument]) out.instrument = s.instrument;
+    if (s.tunings && typeof s.tunings === 'object') {
+      for (var k in s.tunings) {
+        if (Object.prototype.hasOwnProperty.call(s.tunings, k) && INSTRUMENTS[k] && typeof s.tunings[k] === 'string' && findTuning(k, s.tunings[k])) out.tunings[k] = s.tunings[k];
+      }
+    }
+    if (s.capo != null && isFinite(+s.capo)) out.capo = clamp(Math.round(+s.capo), 0, 12);
+    if (typeof s.auto === 'boolean') out.auto = s.auto;
+    if (s.a4 != null && isFinite(+s.a4)) out.a4 = clamp(Math.round(+s.a4 * 10) / 10, 415, 466);
+    if (s.accidental === 'flat' || s.accidental === 'sharp') out.accidental = s.accidental;
+    if (+s.tolerance === 2 || +s.tolerance === 3 || +s.tolerance === 5) out.tolerance = +s.tolerance;
+    if (typeof s.confirmSound === 'boolean') out.confirmSound = s.confirmSound;
+    if (s.sensitivity != null && isFinite(+s.sensitivity)) out.sensitivity = clamp(Math.round(+s.sensitivity), 0, 100);
+    if (s.octave12 === 'octave' || s.octave12 === 'base') out.octave12 = s.octave12;
+    return out;
+  }
+  function saveState() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* 저장 불가 환경 무시 */ }
+  }
+
+  /* 현재 목표 음들 (카포·12현 옥타브 토글·A4 반영) */
+  function getTargets() {
+    var inst = INSTRUMENTS[state.instrument];
+    if (inst.chromatic) return [];
+    var tuning = currentTuning();
+    var notes = tuning.notes;
+    if (state.instrument === 'guitar12' && state.octave12 === 'octave' && tuning.octave) notes = tuning.octave;
+    var res = [];
+    for (var i = 0; i < notes.length; i++) {
+      var baseMidi = notes[i];
+      var targetMidi = baseMidi + state.capo;
+      res.push({
+        index: i, baseMidi: baseMidi, targetMidi: targetMidi,
+        freq: midiToFreq(targetMidi, state.a4),
+        name: noteName(targetMidi), letter: noteLetter(targetMidi), baseName: noteName(baseMidi)
+      });
+    }
+    return res;
+  }
+
+  /* =====================================================================
+     YIN 피치 감지 (de Cheveigné & Kawahara 2002) + 포물선 보간
+     ===================================================================== */
+  function yinDetect(input, sampleRate, opts) {
+    opts = opts || {};
+    var minFreq = opts.minFreq || 27;
+    var maxFreq = opts.maxFreq || 1250;
+    var threshold = opts.threshold !== undefined ? opts.threshold : 0.14;
+    var N = input.length;
+    var tauMin = Math.max(2, Math.floor(sampleRate / maxFreq));
+    var tauMax = Math.min(Math.floor(sampleRate / minFreq), Math.floor(N / 2));
+    if (opts.tauMin != null) tauMin = Math.max(2, Math.floor(opts.tauMin));
+    if (opts.tauMax != null) tauMax = Math.min(Math.floor(N / 2), Math.ceil(opts.tauMax));
+    if (tauMax <= tauMin + 2) return null;
+    var W = N - tauMax;
+
+    /* 1) 차이 함수 d(tau) */
+    var d = new Float32Array(tauMax + 1);
+    for (var tau = 1; tau <= tauMax; tau++) {
+      var sum = 0, j = 0;
+      for (; j + 3 < W; j += 4) {
+        var a0 = input[j] - input[j + tau];
+        var a1 = input[j + 1] - input[j + 1 + tau];
+        var a2 = input[j + 2] - input[j + 2 + tau];
+        var a3 = input[j + 3] - input[j + 3 + tau];
+        sum += a0 * a0 + a1 * a1 + a2 * a2 + a3 * a3;
+      }
+      for (; j < W; j++) { var a = input[j] - input[j + tau]; sum += a * a; }
+      d[tau] = sum;
+    }
+
+    /* 2) 누적 평균 정규화 차이 함수 (CMND) */
+    var cmnd = new Float32Array(tauMax + 1);
+    cmnd[0] = 1;
+    var running = 0;
+    for (var t = 1; t <= tauMax; t++) {
+      running += d[t];
+      cmnd[t] = running > 0 ? d[t] * t / running : 1;
+    }
+
+    /* 3) 절대 임계값 → 첫 번째 딥, 없으면 전역 최솟값 */
+    var tauEst = -1;
+    for (var t2 = tauMin; t2 <= tauMax; t2++) {
+      if (cmnd[t2] < threshold) {
+        while (t2 + 1 <= tauMax && cmnd[t2 + 1] < cmnd[t2]) t2++;
+        tauEst = t2;
+        break;
+      }
+    }
+    var usedGlobal = false;
+    if (tauEst === -1) {
+      var best = tauMin;
+      for (var t3 = tauMin + 1; t3 <= tauMax; t3++) if (cmnd[t3] < cmnd[best]) best = t3;
+      tauEst = best;
+      usedGlobal = true;
+    }
+
+    /* 4) 포물선 보간 (sub-sample 정밀도) */
+    var betterTau = tauEst;
+    if (tauEst > tauMin && tauEst < tauMax) {
+      var s0 = cmnd[tauEst - 1], s1 = cmnd[tauEst], s2 = cmnd[tauEst + 1];
+      var denom = (s0 - 2 * s1 + s2);
+      if (Math.abs(denom) > 1e-12) {
+        var shift = (s0 - s2) / (2 * denom);
+        if (shift > 1) shift = 1; else if (shift < -1) shift = -1;
+        betterTau = tauEst + shift;
+      }
+    }
+
+    /* 5) 비주기성 */
+    var ap = cmnd[tauEst];
+    var maxAp = opts.maxAperiodicity !== undefined ? opts.maxAperiodicity : 0.35;
+    if (ap > maxAp) return null;
+    var freq = sampleRate / betterTau;
+    if (freq < minFreq * 0.97 || freq > maxFreq * 1.03) return null;
+    return { freq: freq, tau: betterTau, aperiodicity: ap, globalMin: usedGlobal };
+  }
+
+  /* 2배 데시메이션(저음용) → 2차 정밀화: 전체 샘플레이트에서 좁은 tau 범위 재탐색 */
+  function downsample2(input) {
+    var n = input.length >> 1;
+    var out = new Float32Array(n);
+    for (var i = 0; i < n; i++) out[i] = 0.5 * (input[2 * i] + input[2 * i + 1]);
+    return out;
+  }
+  function yinDetectDecimated(raw, fullRate, opts) {
+    var dec = downsample2(raw);
+    var coarse = yinDetect(dec, fullRate / 2, opts);
+    if (!coarse) return null;
+    var tauC = coarse.tau * 2;
+    var span = 4;
+    var fine = yinDetect(raw, fullRate, {
+      minFreq: opts.minFreq, maxFreq: opts.maxFreq,
+      threshold: opts.threshold, maxAperiodicity: opts.maxAperiodicity,
+      tauMin: tauC - span, tauMax: tauC + span
+    });
+    if (fine && Math.abs(fine.freq - coarse.freq) / coarse.freq < 0.03) return fine;
+    return coarse;
+  }
+
+  /* =====================================================================
+     오디오 — 기준음(플럭 합성) · 확인음(딩동)
+     ===================================================================== */
+  function ensureAudio() {
+    if (!audio.ctx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try { audio.ctx = new AC(); } catch (e) { return null; }
+    }
+    if (audio.ctx.state === 'suspended') { try { audio.ctx.resume(); } catch (e) { /* 무시 */ } }
+    return audio.ctx;
+  }
+
+  /* Karplus-Strong 방식 플럭된 현 합성 (외부 음원 0개) */
+  function makePluckBuffer(ctx, freq, kind) {
+    var sr = ctx.sampleRate;
+    var dur = kind === 'bass' ? 2.6 : 2.0;
+    var N = Math.floor(sr * dur);
+    var out = new Float32Array(N);
+    var period = sr / freq;
+    var exLen = Math.max(16, Math.round(period));
+    var seed = 20261220;
+    function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2147483648 - 1; }
+    var ex = new Float32Array(exLen);
+    var lp = 0;
+    var bright = kind === 'bass' ? 0.16 : kind === 'uke' ? 0.5 : kind === 'nylon' ? 0.3 : 0.4;
+    var i;
+    for (i = 0; i < exLen; i++) { lp += bright * (rnd() - lp); ex[i] = lp; }
+    var mean = 0;
+    for (i = 0; i < exLen; i++) mean += ex[i];
+    mean /= exLen;
+    var peak = 0;
+    for (i = 0; i < exLen; i++) { ex[i] -= mean; if (Math.abs(ex[i]) > peak) peak = Math.abs(ex[i]); }
+    for (i = 0; i < exLen; i++) ex[i] /= (peak || 1);
+
+    var L = period, intL = Math.floor(L), frac = L - intL;
+    var pre = intL + 2;
+    for (i = 0; i < pre && i < N; i++) out[i] = ex[Math.min(exLen - 1, Math.floor(i * exLen / pre))] * 0.9;
+    var tau = kind === 'bass' ? 1.5 : kind === 'uke' ? 0.8 : 1.0;
+    var damp = Math.exp(-1 / (tau * sr));
+    var k = kind === 'uke' ? 0.28 : kind === 'nylon' ? 0.44 : 0.38;
+    for (i = pre; i < N; i++) {
+      var i1 = i - intL, i2 = i - intL - 1, i3 = i - intL - 2;
+      var v0 = out[i1] * (1 - frac) + out[i2] * frac;
+      var v1 = out[i2] * (1 - frac) + out[i3] * frac;
+      var val = damp * ((1 - k) * v0 + k * v1);
+      out[i] = (val === val) ? val : 0;
+    }
+    var fi = Math.floor(sr * 0.002);
+    for (i = 0; i < fi; i++) out[i] *= i / fi;
+    var fo = Math.floor(sr * 0.15);
+    for (i = 0; i < fo; i++) out[N - 1 - i] *= i / fo;
+    var pk = 0;
+    for (i = 0; i < N; i++) { var av = Math.abs(out[i]); if (av > pk) pk = av; }
+    if (pk > 0) { var g = 0.82 / pk; for (i = 0; i < N; i++) out[i] *= g; }
+    var buf = ctx.createBuffer(1, N, sr);
+    buf.getChannelData(0).set(out);
+    return buf;
+  }
+
+  function playTone(freq, kindOverride) {
+    var ctx = ensureAudio();
+    if (!ctx) return;
+    if (runtime.toneSource) { try { runtime.toneSource.stop(); } catch (e) { /* 무시 */ } runtime.toneSource = null; }
+    var family = INSTRUMENTS[state.instrument].family || 'guitar';
+    var kind = kindOverride || (family === 'classical' ? 'nylon' : family);
+    var buf;
+    try { buf = makePluckBuffer(ctx, freq, kind); } catch (e) { return; }
+    var src = ctx.createBufferSource();
+    src.buffer = buf;
+    var g = ctx.createGain();
+    g.gain.value = 0.62;
+    var filt = ctx.createBiquadFilter();
+    filt.type = 'lowpass';
+    filt.frequency.value = kind === 'bass' ? 1900 : kind === 'uke' ? 6200 : kind === 'nylon' ? 4200 : 5200;
+    filt.Q.value = 0.5;
+    src.connect(filt); filt.connect(g); g.connect(ctx.destination);
+    try { src.start(); } catch (e) { /* 무시 */ }
+    runtime.toneSource = src;
+    runtime.lastTone = {
+      freq: Math.round(freq * 1000) / 1000, kind: kind, at: Date.now(),
+      duration: buf.duration, sampleRate: ctx.sampleRate
+    };
+    src.onended = function () { if (runtime.toneSource === src) runtime.toneSource = null; };
+  }
+
+  function playChime() {
+    var ctx = audio.ctx;
+    if (!ctx) return;
+    if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e) { /* 무시 */ } }
+    var t0 = ctx.currentTime + 0.01;
+    var notes = [[1318.51, 0], [1760.0, 0.11]];
+    for (var n = 0; n < notes.length; n++) {
+      var osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = notes[n][0];
+      var t = t0 + notes[n][1];
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.16, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(t); osc.stop(t + 0.42);
+    }
+  }
+
+  /* =====================================================================
+     마이크 · 분석 루프
+     ===================================================================== */
+  function gateThreshold() {
+    /* sensitivity 0..100 → RMS 게이트 0.02(둔감) .. 0.0008(민감) */
+    return 0.0008 * Math.pow(25, (100 - state.sensitivity) / 100);
+  }
+
+  function analysisConfig() {
+    var inst = INSTRUMENTS[state.instrument];
+    if (inst.chromatic) return { fftSize: 8192, decimate: true, minFreq: 27, maxFreq: 1250, interval: 70 };
+    var targets = getTargets();
+    var lo = Infinity, hi = 0;
+    for (var i = 0; i < targets.length; i++) { if (targets[i].freq < lo) lo = targets[i].freq; if (targets[i].freq > hi) hi = targets[i].freq; }
+    lo = Math.max(25, lo * Math.pow(2, -4.5 / 12));
+    hi = Math.min(1600, hi * Math.pow(2, 4.5 / 12));
+    if (inst.family === 'bass') return { fftSize: 8192, decimate: true, minFreq: lo, maxFreq: hi, interval: 70 };
+    return { fftSize: 4096, decimate: false, minFreq: lo, maxFreq: hi, interval: 50 };
+  }
+
+  function setMicStatus(status, bannerMsg) {
+    runtime.mic = status;
+    if (bannerMsg) showBanner(bannerMsg); else if (status === 'on') hideBanner();
+    updateMicChip();
+    updateMeterAndStatus();
+  }
+
+  function showBanner(msg) { $('micBannerText').textContent = msg; $('micBanner').hidden = false; }
+  function hideBanner() { $('micBanner').hidden = true; }
+
+  function updateMicChip() {
+    var chip = $('micChip'), text = $('micChipText');
+    chip.classList.remove('on', 'err');
+    var t;
+    if (runtime.mic === 'on') { t = '마이크 켜짐 · 소리를 듣는 중'; chip.classList.add('on'); }
+    else if (runtime.mic === 'requesting') { t = '마이크 권한을 요청하는 중…'; }
+    else if (runtime.mic === 'denied') { t = '마이크 권한 거부됨 · 탭해서 다시 시도'; chip.classList.add('err'); }
+    else if (runtime.mic === 'unsupported') { t = '마이크 사용 불가 · 기준음은 동작'; chip.classList.add('err'); }
+    else if (runtime.mic === 'error') { t = '마이크 오류 · 탭해서 다시 시도'; chip.classList.add('err'); }
+    else { t = '마이크 꺼짐 · 탭해서 켜기'; }
+    text.textContent = t;
+  }
+
+  async function startMic() {
+    if (runtime.mic === 'requesting' || runtime.mic === 'on') return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setMicStatus('unsupported', '이 환경에서는 마이크를 쓸 수 없어요. HTTPS(또는 localhost)로 열면 마이크 음정 감지가 동작합니다. 지금은 줄 버튼으로 기준음을 들으며 조율할 수 있어요.');
+      return;
+    }
+    ensureAudio(); /* 탭 제스처 안에서 오디오 잠금 해제 */
+    setMicStatus('requesting');
+    try {
+      var stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
+        video: false
+      });
+      var ctx = ensureAudio();
+      if (!ctx) throw new Error('audio-unavailable');
+      audio.stream = stream;
+      audio.source = ctx.createMediaStreamSource(stream);
+      audio.analyser = ctx.createAnalyser();
+      var cfg = analysisConfig();
+      audio.analyser.fftSize = cfg.fftSize;
+      audio.analyser.smoothingTimeConstant = 0;
+      audio.rawBuf = new Float32Array(cfg.fftSize);
+      audio.source.connect(audio.analyser);
+      runtime.mic = 'on';
+      runtime.silence = 0;
+      runtime.freqHist.length = 0;
+      hideBanner();
+      updateMicChip();
+      updateMeterAndStatus();
+      startLoop();
+    } catch (err) {
+      var nm = err && err.name ? err.name : '';
+      var text;
+      if (nm === 'NotAllowedError' || nm === 'SecurityError' || nm === 'PermissionDeniedError') {
+        text = '마이크 권한이 거부됐어요. 브라우저 주소창의 자물쇠(사이트 설정)에서 마이크를 허용한 뒤 다시 탭해 주세요.';
+        setMicStatus('denied', text);
+      } else if (nm === 'NotFoundError' || nm === 'DevicesNotFoundError') {
+        setMicStatus('error', '마이크를 찾을 수 없어요. 기기의 마이크를 확인한 뒤 다시 시도해 주세요.');
+      } else if (nm === 'NotReadableError' || nm === 'TrackStartError') {
+        setMicStatus('error', '다른 앱이 마이크를 쓰고 있어요. 마이크를 쓰는 앱을 닫고 다시 시도해 주세요.');
+      } else {
+        setMicStatus('error', '마이크를 켜지 못했어요. 잠시 후 다시 탭해 주세요. (줄 버튼 기준음은 항상 사용할 수 있어요)');
+      }
+    }
+  }
+
+  function startLoop() {
+    if (audio.raf) cancelAnimationFrame(audio.raf);
+    audio.lastAnalyze = 0;
+    function tick(ts) {
+      if (runtime.mic !== 'on') { audio.raf = 0; return; }
+      var cfg = analysisConfig();
+      if (ts - audio.lastAnalyze >= cfg.interval) {
+        audio.lastAnalyze = ts;
+        try { analyze(); } catch (e) { /* 분석 실패는 다음 프레임에 재시도 */ }
+      }
+      audio.raf = requestAnimationFrame(tick);
+    }
+    audio.raf = requestAnimationFrame(tick);
+  }
+
+  function analyze() {
+    var cfg = analysisConfig();
+    if (audio.analyser.fftSize !== cfg.fftSize) {
+      audio.analyser.fftSize = cfg.fftSize;
+      audio.rawBuf = new Float32Array(cfg.fftSize);
+    }
+    var raw = audio.rawBuf;
+    audio.analyser.getFloatTimeDomainData(raw);
+    var n = raw.length, sum = 0;
+    for (var i = 0; i < n; i++) { var v = raw[i]; sum += v * v; }
+    var rms = Math.sqrt(sum / n);
+    runtime.lastRms = rms;
+    if (rms < gateThreshold()) {
+      runtime.silence++;
+      runtime.freqHist.length = 0;
+      if (runtime.silence >= 5 && runtime.det) clearDetection();
+      return;
+    }
+    runtime.silence = 0;
+    var opts = { minFreq: cfg.minFreq, maxFreq: cfg.maxFreq, threshold: 0.14 };
+    var sr = audio.ctx.sampleRate;
+    var res = cfg.decimate ? yinDetectDecimated(raw, sr, opts) : yinDetect(raw, sr, opts);
+    if (!res) return;
+    /* 최근 프레임 중앙값(median) 스무딩 */
+    var hist = runtime.freqHist;
+    if (hist.length >= 3) {
+      var med0 = median(hist);
+      if (Math.abs(res.freq - med0) / med0 > 0.06) hist.length = 0;
+    }
+    hist.push(res.freq);
+    if (hist.length > 5) hist.shift();
+    applyDetection(median(hist), false);
+  }
+
+  function applyDetection(freq, isInject) {
+    if (!freq || !isFinite(freq) || freq <= 0) return null;
+    var inst = INSTRUMENTS[state.instrument];
+    var det = null;
+    if (inst.chromatic) {
+      var mf = freqToMidi(freq, state.a4);
+      var m = Math.round(mf);
+      if (m < 12 || m > 119) { if (!isInject) return null; m = clamp(m, 12, 119); }
+      var centsC = (mf - m) * 100;
+      det = {
+        freq: freq, midi: m, cents: centsC, stringIndex: null, wrongString: false,
+        name: noteName(m), letter: noteLetter(m), pitchClass: ((mf % 12) + 12) % 12, chromatic: true
+      };
+    } else {
+      var targets = getTargets();
+      if (!targets.length) return null;
+      var idx = -1, cents = 0;
+      if (state.auto) {
+        var cur = runtime.matched;
+        var cCur = (cur != null && cur < targets.length) ? 1200 * Math.log2(freq / targets[cur].freq) : Infinity;
+        var best = 0, cBest = Infinity;
+        for (var i = 0; i < targets.length; i++) {
+          var c = 1200 * Math.log2(freq / targets[i].freq);
+          if (Math.abs(c) < Math.abs(cBest)) { cBest = c; best = i; }
+        }
+        /* 히스테리시스: 현재 줄 근처면 유지 */
+        if (cur != null && cur < targets.length && Math.abs(cCur) <= 80 && Math.abs(cCur) <= Math.abs(cBest) + 30) idx = cur;
+        else idx = best;
+        runtime.matched = idx;
+        cents = 1200 * Math.log2(freq / targets[idx].freq);
+      } else {
+        if (runtime.selected == null || runtime.selected >= targets.length) return null;
+        idx = runtime.selected;
+        cents = 1200 * Math.log2(freq / targets[idx].freq);
+      }
+      var t = targets[idx];
+      var wrong = !state.auto && Math.abs(cents) > 110;
+      det = {
+        freq: freq, midi: t.targetMidi, cents: cents, stringIndex: idx, wrongString: wrong,
+        name: t.name, letter: t.letter, targetFreq: t.freq,
+        detectedName: noteName(Math.round(freqToMidi(freq, state.a4)))
+      };
+    }
+    runtime.det = det;
+    updateMeterAndStatus();
+    return det;
+  }
+
+  function clearDetection() {
+    runtime.det = null;
+    runtime.matched = null;
+    runtime.freqHist.length = 0;
+    runtime.chimeLatch = false;
+    updateMeterAndStatus();
+  }
+
+  /* =====================================================================
+     상태 변경 동작
+     ===================================================================== */
+  function resetDetection() {
+    runtime.det = null; runtime.matched = null; runtime.selected = runtime.selected;
+    runtime.freqHist.length = 0; runtime.silence = 0; runtime.chimeLatch = false;
+  }
+
+  function switchInstrument(id) {
+    if (!INSTRUMENTS[id] || id === state.instrument) return;
+    state.instrument = id;
+    runtime.selected = null; runtime.matched = null; runtime.det = null;
+    runtime.freqHist.length = 0; runtime.silence = 0; runtime.chimeLatch = false;
+    saveState(); render();
+  }
+  function switchTuning(tuningId) {
+    var inst = INSTRUMENTS[state.instrument];
+    if (inst.chromatic || !findTuning(state.instrument, tuningId)) return;
+    state.tunings[state.instrument] = tuningId;
+    runtime.selected = null; runtime.matched = null; runtime.det = null;
+    runtime.freqHist.length = 0; runtime.silence = 0; runtime.chimeLatch = false;
+    saveState(); render();
+  }
+  function setCapo(n) {
+    n = clamp(Math.round(+n), 0, 12);
+    if (!isFinite(n)) return;
+    if (n === state.capo) return;
+    state.capo = n;
+    runtime.det = null; runtime.matched = null; runtime.freqHist.length = 0; runtime.chimeLatch = false;
+    saveState(); render();
+  }
+  function setAuto(on) {
+    on = !!on;
+    if (on === state.auto) return;
+    if (on) {
+      runtime.selected = null;
+      runtime.matched = runtime.det && runtime.det.stringIndex != null ? runtime.det.stringIndex : null;
+    } else {
+      runtime.selected = runtime.det && runtime.det.stringIndex != null ? runtime.det.stringIndex : runtime.matched;
+    }
+    state.auto = on;
+    saveState(); render();
+  }
+  function setOctave12(mode) {
+    if (mode !== 'base' && mode !== 'octave') return;
+    if (mode === state.octave12) return;
+    state.octave12 = mode;
+    runtime.selected = null; runtime.matched = null; runtime.det = null;
+    runtime.freqHist.length = 0; runtime.chimeLatch = false;
+    saveState(); render();
+  }
+  function setA4(v) {
+    var n = +v;
+    if (!isFinite(n)) { syncSettingsUI(); return; }
+    n = clamp(Math.round(n * 10) / 10, 415, 466);
+    if (n === state.a4) { syncSettingsUI(); return; }
+    state.a4 = n;
+    saveState();
+    var f = runtime.det ? runtime.det.freq : null;
+    if (f) { runtime.det = null; applyDetection(f, true); }
+    render();
+    syncSettingsUI();
+  }
+  function setAccidental(acc) {
+    if (acc !== 'sharp' && acc !== 'flat') return;
+    state.accidental = acc;
+    saveState(); render(); syncSettingsUI();
+  }
+  function setTolerance(t) {
+    t = +t;
+    if (t !== 2 && t !== 3 && t !== 5) return;
+    state.tolerance = t;
+    saveState(); render(); syncSettingsUI();
+  }
+  function setConfirmSound(on) {
+    state.confirmSound = !!on;
+    saveState(); syncSettingsUI();
+  }
+  function setSensitivity(v) {
+    v = clamp(Math.round(+v), 0, 100);
+    if (!isFinite(v)) return;
+    state.sensitivity = v;
+    saveState(); syncSettingsUI();
+  }
+
+  function onStringTap(index) {
+    var targets = getTargets();
+    if (index < 0 || index >= targets.length) return;
+    if (state.auto) { state.auto = false; runtime.matched = null; }
+    runtime.selected = index;
+    runtime.det = null; runtime.freqHist.length = 0; runtime.chimeLatch = false; runtime.silence = 0;
+    saveState(); render();
+    playTone(targets[index].freq);
+  }
+
+  /* =====================================================================
+     헤드스톡 SVG 빌더
+     ===================================================================== */
+  var ROW_Y = { 1: [214], 2: [174, 254], 3: [136, 214, 292], 4: [122, 183, 244, 305] };
+  var FAM = {
+    guitar:    { hw: 77, crown: 42, nh: 42, postL: 128, postR: 232, keyW: 19, keyH: 15, woodL: 103 },
+    classical: { hw: 72, crown: 46, nh: 42, postL: 144, postR: 216, keyW: 19, keyH: 15, woodL: 108 },
+    bass:      { hw: 67, crown: 54, nh: 40, postL: 134, postR: 226, keyW: 18, keyH: 15, woodL: 113 },
+    uke:       { hw: 62, crown: 74, nh: 38, postL: 138, postR: 222, keyW: 17, keyH: 14, woodL: 118 }
+  };
+  var WOOD_STOPS = {
+    guitar:    '<stop offset="0" stop-color="#85481F"/><stop offset="0.5" stop-color="#723A19"/><stop offset="1" stop-color="#4E2510"/>',
+    classical: '<stop offset="0" stop-color="#8E5A34"/><stop offset="0.5" stop-color="#7A4726"/><stop offset="1" stop-color="#563219"/>',
+    bass:      '<stop offset="0" stop-color="#7A4421"/><stop offset="0.5" stop-color="#663718"/><stop offset="1" stop-color="#46220F"/>',
+    uke:       '<stop offset="0" stop-color="#9E6438"/><stop offset="0.5" stop-color="#874F2C"/><stop offset="1" stop-color="#5E351C"/>'
+  };
+
+  function pathFromHalf(cx, start, segs) {
+    var d = 'M ' + start[0] + ' ' + start[1];
+    var pts = [start];
+    for (var i = 0; i < segs.length; i++) {
+      d += ' C ' + segs[i][0].join(' ') + ', ' + segs[i][1].join(' ') + ', ' + segs[i][2].join(' ');
+      pts.push(segs[i][2]);
+    }
+    var end = pts[pts.length - 1];
+    d += ' L ' + (2 * cx - end[0]) + ' ' + end[1];
+    for (var k = segs.length - 1; k >= 0; k--) {
+      var c2 = segs[k][1], c1 = segs[k][0], prev = pts[k];
+      d += ' C ' + (2 * cx - c2[0]) + ' ' + c2[1] + ', ' + (2 * cx - c1[0]) + ' ' + c1[1] + ', ' + (2 * cx - prev[0]) + ' ' + prev[1];
+    }
+    d += ' Z';
+    return d;
+  }
+
+  function buildWoodPath(f) {
+    var cx = 180, ny = 346, L = cx - f.hw, cy = f.crown, nh = f.nh;
+    var segs = [
+      [[cx - 16, cy + 3], [cx - 34, cy + 4], [cx - 48, cy + 16]],
+      [[L + 22, cy + 28], [L + 2, cy + 40], [L, cy + 58]],
+      [[L - 1, cy + 100], [L - 1, cy + 150], [L + 2, cy + 178]],
+      [[L + 8, ny - 52], [cx - nh - 20, ny - 14], [cx - nh, ny]]
+    ];
+    return pathFromHalf(cx, [cx, cy], segs);
+  }
+
+  function grainLines(f) {
+    var out = '';
+    var xs = [0.10, 0.17, 0.24, 0.31, 0.38, 0.46, 0.53, 0.60, 0.67, 0.74, 0.81, 0.88, 0.94];
+    for (var i = 0; i < xs.length; i++) {
+      var x = 180 + (xs[i] - 0.5) * f.hw * 1.85;
+      var w = 0.8 + ((i * 7) % 5) * 0.35;
+      var op = 0.15 + ((i * 3) % 4) * 0.05;
+      var col = i % 3 === 0 ? '#2A1207' : (i % 3 === 1 ? '#C08252' : '#3A1A0A');
+      out += '<path d="M ' + x.toFixed(1) + ' 20 C ' + (x + 6).toFixed(1) + ' 120, ' + (x - 7).toFixed(1) + ' 230, ' + (x + 2).toFixed(1) + ' 420" stroke="' + col + '" stroke-width="' + w.toFixed(1) + '" opacity="' + op.toFixed(2) + '" fill="none"/>';
+    }
+    return out;
+  }
+
+  function stringWidth(kind, i, n) {
+    var r = i / Math.max(1, n - 1);
+    if (kind === 'bass') return 4.7 - r * 2.0;
+    if (kind === 'uke') return 2.2 - r * 0.5;
+    return 3.5 - r * 2.0;
+  }
+
+  function buildHeadstock() {
+    var inst = INSTRUMENTS[state.instrument];
+    var family = inst.family || 'guitar';
+    var f = FAM[family] || FAM.guitar;
+    var left = (inst.layout && inst.layout.L) || [];
+    var right = (inst.layout && inst.layout.R) || [];
+    var nL = left.length, nR = right.length;
+    var maxN = Math.max(nL, nR);
+    var rowsL = ROW_Y[nL] || [], rowsR = ROW_Y[nR] || [];
+    var rBtn = maxN >= 4 ? 20.5 : 23;
+    var pairs = !!inst.pairs;
+    var targets = getTargets();
+    var tuning = currentTuning();
+    var m = targets.length;
+    var cx = 180, ny = 346, nh = f.nh;
+    var wood = buildWoodPath(f);
+    var pairDy = 11.5;
+    var s = '';
+
+    s += '<defs>';
+    s += '<linearGradient id="woodGrad" x1="0" y1="0" x2="0" y2="1">' + (WOOD_STOPS[family] || WOOD_STOPS.guitar) + '</linearGradient>';
+    s += '<radialGradient id="woodLight" cx="0.38" cy="0.24" r="0.8"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.17"/><stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.03"/><stop offset="1" stop-color="#000000" stop-opacity="0.26"/></radialGradient>';
+    s += '<linearGradient id="keyGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F5F7F9"/><stop offset="0.42" stop-color="#C2C8CE"/><stop offset="0.72" stop-color="#7E858D"/><stop offset="1" stop-color="#4D535A"/></linearGradient>';
+    s += '<linearGradient id="shaftGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#D8DDE2"/><stop offset="1" stop-color="#6B7279"/></linearGradient>';
+    s += '<radialGradient id="postGrad" cx="0.35" cy="0.3" r="0.8"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.45" stop-color="#C7CDD3"/><stop offset="1" stop-color="#5F666D"/></radialGradient>';
+    s += '<linearGradient id="capoGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#79F7CE"/><stop offset="0.45" stop-color="#00D68F"/><stop offset="1" stop-color="#009E68"/></linearGradient>';
+    s += '<linearGradient id="bindGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F0E2C8"/><stop offset="0.55" stop-color="#D8C2A0"/><stop offset="1" stop-color="#9C8261"/></linearGradient>';
+    s += '<linearGradient id="fbGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#33200F"/><stop offset="1" stop-color="#1B1109"/></linearGradient>';
+    s += '<clipPath id="woodClip"><path d="' + wood + '"/></clipPath>';
+    s += '</defs>';
+
+    /* 코스별 행 위치 */
+    var rowOf = {};
+    for (var a = 0; a < nL; a++) rowOf[left[a]] = { side: 'L', y: rowsL[nL - 1 - a] };
+    for (var b = 0; b < nR; b++) rowOf[right[b]] = { side: 'R', y: rowsR[nR - 1 - b] };
+
+    /* 페그(포스트) 목록: 현 수와 정확히 일치 */
+    var pegs = [];
+    function addSide(side, list, rows, n) {
+      for (var k = 0; k < n; k++) {
+        var course = list[k];
+        var y = rows[n - 1 - k];
+        var px = side === 'L' ? f.postL : f.postR;
+        if (pairs) {
+          pegs.push({ course: course, member: 0, side: side, rowY: y, pegY: y - pairDy, x: px, y: y - pairDy });
+          pegs.push({ course: course, member: 1, side: side, rowY: y, pegY: y + pairDy, x: px, y: y + pairDy });
+        } else {
+          pegs.push({ course: course, member: 0, side: side, rowY: y, pegY: y, x: px, y: y });
+        }
+      }
+    }
+    addSide('L', left, rowsL, nL);
+    addSide('R', right, rowsR, nR);
+
+    /* 1) 페그 키 (우드 뒤) */
+    var kxL = f.woodL - 9, kxR = 360 - (f.woodL - 9);
+    var edgeL = f.woodL + 5, edgeR = 360 - (f.woodL + 5);
+    for (var p0 = 0; p0 < pegs.length; p0++) {
+      var pk = pegs[p0];
+      if (family === 'classical') continue; /* 클래식은 슬롯 헤드 */
+      var kx = pk.side === 'L' ? kxL : kxR;
+      var edge = pk.side === 'L' ? edgeL : edgeR;
+      var x0 = Math.min(kx, edge), wsh = Math.abs(edge - kx);
+      var rx = pairs ? f.keyW - 3 : f.keyW, ry = pairs ? f.keyH - 5 : f.keyH;
+      s += '<g class="peg-key">';
+      s += '<rect x="' + x0.toFixed(1) + '" y="' + (pk.pegY - 4).toFixed(1) + '" width="' + wsh.toFixed(1) + '" height="8" rx="3" fill="url(#shaftGrad)"/>';
+      s += '<ellipse cx="' + kx.toFixed(1) + '" cy="' + pk.pegY.toFixed(1) + '" rx="' + rx + '" ry="' + ry + '" fill="url(#keyGrad)" stroke="#3E444B" stroke-width="1.2"/>';
+      s += '<ellipse cx="' + (kx + (pk.side === 'L' ? -rx * 0.25 : rx * 0.25)).toFixed(1) + '" cy="' + (pk.pegY - ry * 0.34).toFixed(1) + '" rx="' + (rx * 0.42).toFixed(1) + '" ry="' + (ry * 0.28).toFixed(1) + '" fill="rgba(255,255,255,0.55)"/>';
+      s += '</g>';
+    }
+
+    /* 2) 우드 보디 */
+    s += '<path d="' + wood + '" fill="#0A0807" stroke="#0A0807" stroke-width="6" stroke-linejoin="round"/>';
+    s += '<path d="' + wood + '" fill="url(#woodGrad)" stroke="url(#bindGrad)" stroke-width="2.6" stroke-linejoin="round"/>';
+    s += '<g clip-path="url(#woodClip)">' + grainLines(f) + '<path d="' + wood + '" fill="url(#woodLight)"/></g>';
+
+    /* 3) 클래식 슬롯 */
+    if (family === 'classical') {
+      s += '<rect x="122" y="100" width="44" height="208" rx="13" fill="#1F1811" stroke="#080604" stroke-width="1.5"/>';
+      s += '<rect x="194" y="100" width="44" height="208" rx="13" fill="#1F1811" stroke="#080604" stroke-width="1.5"/>';
+      s += '<line x1="129" y1="107" x2="129" y2="301" stroke="#453C30" stroke-width="1.4" opacity="0.65"/>';
+      s += '<line x1="201" y1="107" x2="201" y2="301" stroke="#453C30" stroke-width="1.4" opacity="0.65"/>';
+      s += '<line x1="159" y1="107" x2="159" y2="301" stroke="#0B0806" stroke-width="2" opacity="0.7"/>';
+      s += '<line x1="231" y1="107" x2="231" y2="301" stroke="#0B0806" stroke-width="2" opacity="0.7"/>';
+    }
+
+    /* 4) 트러스 로드 커버 */
+    if (family !== 'uke') {
+      s += '<g class="truss">';
+      s += '<path d="M 173 346 L 173 312 C 173 302 176 295 180 289 C 184 295 187 302 187 312 L 187 346 Z" fill="#141518" stroke="#000000" stroke-width="0.8"/>';
+      s += '<circle cx="180" cy="299" r="2.1" fill="#C9CED4"/><circle cx="180" cy="337" r="2.1" fill="#C9CED4"/>';
+      s += '</g>';
+    }
+
+    /* 5) 넥 · 프렛보드 (너트 아래) */
+    var botW = nh * 1.16;
+    s += '<path d="M ' + (cx - nh) + ' ' + ny + ' L ' + (cx - botW).toFixed(1) + ' 460 L ' + (cx + botW).toFixed(1) + ' 460 L ' + (cx + nh) + ' ' + ny + ' Z" fill="url(#fbGrad)" stroke="#120B06" stroke-width="1.2"/>';
+    s += '<line x1="' + (cx - botW * 0.93).toFixed(1) + '" y1="436" x2="' + (cx + botW * 0.93).toFixed(1) + '" y2="436" stroke="#CFC4AC" stroke-width="2" opacity="0.42"/>';
+    s += '<circle cx="' + cx + '" cy="452" r="2.6" fill="#D8D0BE" opacity="0.65"/>';
+
+    /* 6) 너트 */
+    s += '<rect x="' + (cx - nh - 1) + '" y="343" width="' + (2 * nh + 2) + '" height="11" rx="3" fill="#EDE4D2" stroke="#8C7B60" stroke-width="0.8"/>';
+
+    /* 7) 줄 */
+    var nutInner = nh - 11;
+    function nutX(course) {
+      if (m === 1) return cx;
+      return cx + (course - (m - 1) / 2) * (2 * nutInner / (m - 1));
+    }
+    for (var c1 = 0; c1 < m; c1++) {
+      var nxc = nutX(c1);
+      var lines = pairs ? [0, 1] : [0];
+      for (var li = 0; li < lines.length; li++) {
+        var mem = lines[li];
+        var peg = null;
+        for (var q = 0; q < pegs.length; q++) if (pegs[q].course === c1 && pegs[q].member === mem) { peg = pegs[q]; break; }
+        if (!peg) continue;
+        var nx = nxc + (pairs ? (mem === 0 ? -1.7 : 1.7) : 0);
+        var nx2 = cx + (nx - cx) * 1.14;
+        var sw = stringWidth(family, c1, m) * (pairs ? (mem === 0 ? 1 : 0.78) : 1);
+        s += '<path class="string-line" data-course="' + c1 + '" data-member="' + mem + '" d="M ' + peg.x + ' ' + peg.y + ' L ' + nx.toFixed(1) + ' 351 L ' + nx2.toFixed(1) + ' 460" stroke-width="' + sw.toFixed(2) + '"/>';
+      }
+    }
+
+    /* 8) 카포 바 */
+    s += '<g id="capoBar" data-on="' + (state.capo > 0 ? '1' : '0') + '">';
+    s += '<rect x="130" y="381" width="100" height="18" rx="9" fill="url(#capoGrad)" stroke="#F2FFF9" stroke-width="1"/>';
+    s += '<rect x="136" y="384.5" width="88" height="4" rx="2" fill="rgba(255,255,255,0.35)"/>';
+    s += '<text x="180" y="391" class="capo-text" text-anchor="middle" dominant-baseline="central">카포 ' + state.capo + '</text>';
+    s += '</g>';
+
+    /* 9) 포스트 (현 끝 위) */
+    for (var p1 = 0; p1 < pegs.length; p1++) {
+      var pg = pegs[p1];
+      if (family === 'classical') {
+        s += '<ellipse class="peg" data-course="' + pg.course + '" data-member="' + pg.member + '" cx="' + pg.x + '" cy="' + pg.y + '" rx="13" ry="6.6" fill="url(#postGrad)" stroke="#565D64" stroke-width="0.8"/>';
+        s += '<line x1="' + (pg.x - 13) + '" y1="' + pg.y + '" x2="' + (pg.x + 13) + '" y2="' + pg.y + '" stroke="#3B4148" stroke-width="1.2"/>';
+      } else {
+        s += '<g class="pegwrap"><circle class="peg" data-course="' + pg.course + '" data-member="' + pg.member + '" cx="' + pg.x + '" cy="' + pg.y + '" r="7.4" fill="url(#postGrad)" stroke="#565D64" stroke-width="0.8"/>' +
+             '<circle cx="' + pg.x + '" cy="' + pg.y + '" r="3" fill="#3B4148"/><circle cx="' + (pg.x - 2.2) + '" cy="' + (pg.y - 2.2) + '" r="1.2" fill="rgba(255,255,255,0.55)"/></g>';
+      }
+    }
+
+    /* 10) 줄 버튼 */
+    for (var i2 = 0; i2 < m; i2++) {
+      var t = targets[i2];
+      var ro = rowOf[i2];
+      if (!ro) continue;
+      var bx = ro.side === 'L' ? 36 : 324;
+      var by = ro.y;
+      var main = t.letter;
+      var sub;
+      if (pairs && tuning && tuning.octave) {
+        var o1 = noteOctave(tuning.notes[i2]), o2 = noteOctave(tuning.octave[i2]);
+        sub = o1 === o2 ? String(o1) : (o1 + '/' + o2);
+      } else if (state.capo > 0) {
+        sub = t.baseName;
+      } else {
+        sub = String(noteOctave(t.targetMidi));
+      }
+      var mainY = rBtn >= 22 ? -3 : -2.5;
+      var subY = rBtn >= 22 ? 15.5 : 13.5;
+      s += '<g class="string-btn" data-index="' + i2 + '" role="button" tabindex="0" aria-label="' + t.name + ' 기준음 재생" transform="translate(' + bx + ' ' + by + ')">';
+      s += '<circle class="sb-circle" r="' + rBtn + '"/>';
+      s += '<text class="sb-main" y="' + mainY + '" dominant-baseline="central">' + main + '</text>';
+      s += '<text class="sb-sub" y="' + subY + '" dominant-baseline="central">' + sub + '</text>';
+      s += '</g>';
+    }
+    return s;
+  }
+
+  function buildWheel() {
+    var cx = 180, cy = 214;
+    var nm = noteNames();
+    var NAT = [0, 2, 4, 5, 7, 9, 11];
+    var s = '';
+    s += '<defs><radialGradient id="wheelBg" cx="0.5" cy="0.42" r="0.6"><stop offset="0" stop-color="#1B2026"/><stop offset="1" stop-color="#121519"/></radialGradient></defs>';
+    s += '<g class="chrom-wheel">';
+    s += '<circle cx="' + cx + '" cy="' + cy + '" r="142" fill="url(#wheelBg)" stroke="#2C3138" stroke-width="1.6"/>';
+    s += '<circle cx="' + cx + '" cy="' + cy + '" r="126" fill="none" stroke="rgba(255,255,255,.06)" stroke-width="1"/>';
+    for (var k = 0; k < 12; k++) {
+      var ang = (-90 + k * 30) * Math.PI / 180;
+      var isNat = NAT.indexOf(k) >= 0;
+      var r1 = isNat ? 124 : 127, r2 = 137;
+      s += '<line class="wheel-tick' + (isNat ? ' nat' : '') + '" x1="' + (cx + Math.cos(ang) * r1).toFixed(1) + '" y1="' + (cy + Math.sin(ang) * r1).toFixed(1) + '" x2="' + (cx + Math.cos(ang) * r2).toFixed(1) + '" y2="' + (cy + Math.sin(ang) * r2).toFixed(1) + '"/>';
+      var lr = 108;
+      s += '<text class="wheel-label' + (isNat ? ' nat' : '') + '" x="' + (cx + Math.cos(ang) * lr).toFixed(1) + '" y="' + (cy + Math.sin(ang) * lr).toFixed(1) + '" text-anchor="middle" dominant-baseline="central">' + nm[k] + '</text>';
+    }
+    s += '<g id="wheelNeedle" transform="rotate(0 ' + cx + ' ' + cy + ')" style="opacity:.22">';
+    s += '<path d="M ' + cx + ' 72 L ' + (cx - 9) + ' 95 L ' + (cx + 9) + ' 95 Z"/>';
+    s += '<circle cx="' + cx + '" cy="70" r="4"/>';
+    s += '</g>';
+    s += '<circle cx="' + cx + '" cy="' + cy + '" r="86" fill="#12151A" stroke="#272C33" stroke-width="1.5"/>';
+    s += '<text id="wheelNote" class="wheel-note" x="' + cx + '" y="' + (cy - 8) + '" text-anchor="middle" dominant-baseline="central">—</text>';
+    s += '<text id="wheelSub" class="wheel-sub" x="' + cx + '" y="' + (cy + 42) + '" text-anchor="middle" dominant-baseline="central">소리를 들려주세요</text>';
+    s += '<circle cx="' + cx + '" cy="' + cy + '" r="5" fill="#2C3138" stroke="#4A515A" stroke-width="1"/>';
+    s += '</g>';
+    return s;
+  }
+
+  /* =====================================================================
+     UI 렌더링
+     ===================================================================== */
+  function render() {
+    var inst = INSTRUMENTS[state.instrument];
+    $('instName').textContent = inst.name;
+    $('tuningName').textContent = inst.chromatic ? '자동 전음 감지' : currentTuning().name;
+    var capoBtn = $('btnCapo');
+    capoBtn.hidden = !!inst.chromatic;
+    $('capoVal').textContent = state.capo > 0 ? String(state.capo) : 'OFF';
+    capoBtn.classList.toggle('on', state.capo > 0);
+    var sw = $('autoToggle');
+    sw.classList.toggle('on', state.auto);
+    sw.setAttribute('aria-checked', state.auto ? 'true' : 'false');
+    var octRow = $('octaveRow');
+    octRow.hidden = state.instrument !== 'guitar12';
+    var segBtns = octRow.querySelectorAll('button');
+    for (var i = 0; i < segBtns.length; i++) segBtns[i].classList.toggle('on', segBtns[i].getAttribute('data-oct') === state.octave12);
+    var svg = $('hsSvg');
+    if (inst.chromatic) { svg.innerHTML = buildWheel(); svg.classList.add('mode-wheel'); }
+    else { svg.innerHTML = buildHeadstock(); svg.classList.remove('mode-wheel'); }
+    updateMeterAndStatus();
+    updateMicChip();
+  }
+
+  function updateMeterAndStatus() {
+    var inst = INSTRUMENTS[state.instrument];
+    var det = runtime.det;
+    var tol = state.tolerance;
+    var inTune = !!(det && !det.wrongString && Math.abs(det.cents) <= tol);
+    var showDet = !!(det && (inst.chromatic || state.auto || runtime.selected != null));
+    var wrap = $('bubbleWrap');
+
+    /* ---- 버블 + 수치 ---- */
+    if (showDet) {
+      var pos = det.wrongString ? 0 : clamp(det.cents / 50, -1, 1);
+      wrap.style.left = (50 + pos * 37.5).toFixed(2) + '%';
+      wrap.classList.remove('idle');
+      wrap.classList.toggle('in-tune', inTune);
+      wrap.classList.toggle('chromatic', !!inst.chromatic);
+      $('bubbleNote').textContent = det.wrongString ? det.detectedName : det.name;
+      if (det.wrongString) {
+        $('centsRead').textContent = '다른 줄';
+      } else {
+        var cR = det.cents < 0 ? -Math.round(-det.cents) : Math.round(det.cents);
+        $('centsRead').textContent = cR === 0 ? '0¢' : ((cR < 0 ? '-' : '+') + Math.abs(cR) + '¢');
+      }
+      $('hzRead').textContent = det.freq.toFixed(1) + ' Hz';
+    } else {
+      wrap.style.left = '50%';
+      wrap.classList.add('idle');
+      wrap.classList.remove('in-tune');
+      wrap.classList.toggle('chromatic', !!inst.chromatic);
+      $('bubbleNote').textContent = '';
+      $('centsRead').textContent = '—';
+      $('hzRead').textContent = '—';
+    }
+
+    /* ---- 줄 버튼 · 줄 하이라이트 ---- */
+    var activeIdx = state.auto ? (det && det.stringIndex != null ? det.stringIndex : null) : runtime.selected;
+    var btns = document.querySelectorAll('.string-btn');
+    for (var i = 0; i < btns.length; i++) {
+      var idx = +btns[i].getAttribute('data-index');
+      var isAct = idx === activeIdx;
+      btns[i].classList.toggle('active', isAct);
+      btns[i].classList.toggle('in-tune', isAct && inTune && showDet);
+    }
+    var lines = document.querySelectorAll('.string-line');
+    for (var j = 0; j < lines.length; j++) {
+      var ci = +lines[j].getAttribute('data-course');
+      var actLine = ci === activeIdx;
+      lines[j].classList.toggle('active', actLine);
+      lines[j].classList.toggle('in-tune', actLine && inTune && showDet);
+    }
+
+    /* ---- 크로매틱 피치 휠 ---- */
+    var needle = $('wheelNeedle');
+    if (needle) {
+      var labels = document.querySelectorAll('.wheel-label');
+      for (var k = 0; k < labels.length; k++) labels[k].classList.remove('active');
+      var svg = $('hsSvg');
+      svg.classList.toggle('in-tune', !!inTune);
+      if (showDet && det.pitchClass != null) {
+        needle.setAttribute('transform', 'rotate(' + (det.pitchClass * 30).toFixed(2) + ' 180 214)');
+        needle.style.opacity = '1';
+        var pc = Math.round(det.pitchClass) % 12;
+        if (labels[pc]) labels[pc].classList.add('active');
+        $('wheelNote').textContent = det.name;
+        $('wheelSub').textContent = det.freq.toFixed(1) + ' Hz';
+      } else {
+        needle.setAttribute('transform', 'rotate(0 180 214)');
+        needle.style.opacity = '0.22';
+        $('wheelNote').textContent = '—';
+        $('wheelSub').textContent = '소리를 들려주세요';
+      }
+    }
+
+    /* ---- 상태 알약 ---- */
+    var pill = $('statusPill');
+    var text, cls = '';
+    if (showDet) {
+      if (inTune) { text = '정확해요! ✓'; cls = 'in-tune'; }
+      else if (det.wrongString) { text = '다른 줄 같아요 (' + det.detectedName + ')'; cls = 'flat'; }
+      else {
+        var cr = det.cents < 0 ? -Math.round(-det.cents) : Math.round(det.cents);
+        var cs = (cr < 0 ? '-' : '+') + Math.abs(cr) + '¢';
+        if (inst.chromatic) text = cr < 0 ? ('조금 낮춰요 (' + cs + ')') : ('조금 높여요 (' + cs + ')');
+        else if (cr < 0) { text = '조금 더 감으세요 (' + cs + ')'; cls = 'flat'; }
+        else { text = '조금 더 푸세요 (' + cs + ')'; cls = 'sharp'; }
+      }
+    } else {
+      if (state.auto) text = '줄을 튕겨 튜닝을 시작하세요';
+      else if (runtime.selected == null) text = '스트링을 하나 선택해 튜닝을 시작하세요';
+      else text = '줄을 튕겨 튜닝을 시작하세요';
+    }
+    pill.textContent = text;
+    pill.classList.toggle('in-tune', cls === 'in-tune');
+    pill.classList.toggle('tappable', runtime.mic !== 'on' && runtime.mic !== 'requesting');
+
+    /* ---- 정음 도달 확인음 ---- */
+    var now = performance.now();
+    if (inTune) {
+      if (!runtime.chimeLatch) {
+        if (state.confirmSound && (now - (runtime.lastChime || -1e9)) > 900) {
+          playChime();
+          runtime.chimeCount++;
+          runtime.lastChime = now;
+        }
+        runtime.chimeLatch = true;
+      }
+    } else if (!det || Math.abs(det.cents) > tol + 5) {
+      runtime.chimeLatch = false;
+    }
+  }
+
+  /* =====================================================================
+     바텀 시트 · 설정 UI
+     ===================================================================== */
+  var GROUPS = [
+    ['기타', ['guitar6', 'guitar7', 'guitar8', 'guitar12', 'classical6']],
+    ['베이스', ['bass4', 'bass5', 'bass6']],
+    ['우쿨렐레', ['ukulele4']],
+    ['자동 감지', ['chromatic']]
+  ];
+  function pluckName(m) { return noteNames()[noteIndex(m)] + noteOctave(m); }
+  function tuningSummary(t) {
+    if (t.octave) {
+      var out = [];
+      for (var i = 0; i < t.notes.length; i++) out.push(pluckName(t.notes[i]) + '/' + pluckName(t.octave[i]));
+      return out.join(' ');
+    }
+    return t.notes.map(pluckName).join(' ');
+  }
+  function renderInstSheet() {
+    var html = '';
+    for (var g = 0; g < GROUPS.length; g++) {
+      html += '<div class="grp-title">' + GROUPS[g][0] + '</div>';
+      var ids = GROUPS[g][1];
+      for (var k = 0; k < ids.length; k++) {
+        var id = ids[k], inst = INSTRUMENTS[id], on = state.instrument === id;
+        var desc = inst.chromatic ? 'C0 ~ B7 모든 음 자동 감지' : findTuning(id, currentTuningId(id)).name;
+        html += '<div class="inst-block' + (on ? ' open' : '') + '">';
+        html += '<button class="inst-item' + (on ? ' on' : '') + '" data-inst="' + id + '" type="button">' +
+          '<span class="inst-radio"></span>' +
+          '<span class="inst-txt"><span class="inst-n">' + inst.name + '</span><span class="inst-d">' + desc + '</span></span>' +
+          '<span class="inst-check">✓</span>' +
+        '</button>';
+        if (on && !inst.chromatic) {
+          html += '<div class="tuning-chips">';
+          for (var t = 0; t < inst.tunings.length; t++) {
+            var tn = inst.tunings[t];
+            html += '<button class="tuning-chip' + (tn.id === currentTuningId(id) ? ' on' : '') + '" data-tuning="' + tn.id + '" type="button">' + tn.name + '<small>' + tuningSummary(tn) + '</small></button>';
+          }
+          html += '</div>';
+        }
+        html += '</div>';
+      }
+    }
+    $('instBody').innerHTML = html;
+  }
+  function renderCapoSheet() {
+    var html = '<div class="hint-line">카포를 고르면 모든 줄의 이름·목표 주파수·기준음이 +N 반음(2^(N/12)배) 올라가요.</div><div class="capo-grid">';
+    for (var n = 0; n <= 12; n++) {
+      html += '<button class="capo-cell' + (state.capo === n ? ' on' : '') + '" data-capo="' + n + '" type="button"><span class="cp-n">' + (n === 0 ? 'OFF' : n) + '</span>' + (n > 0 ? '<span class="cp-sub">+' + n + '반음</span>' : '<span class="cp-sub">카포 없음</span>') + '</button>';
+    }
+    html += '</div>';
+    $('capoBody').innerHTML = html;
+  }
+  function fmtA4(v) { return String(Math.round(v * 10) / 10); }
+  function sensWord(v) { return v <= 33 ? '낮음' : v <= 66 ? '보통' : '높음'; }
+  function syncSettingsUI() {
+    $('a4Input').value = fmtA4(state.a4);
+    $('a4Show').textContent = fmtA4(state.a4) + ' Hz';
+    var accBtns = document.querySelectorAll('#accSeg button');
+    for (var i = 0; i < accBtns.length; i++) accBtns[i].classList.toggle('on', accBtns[i].getAttribute('data-acc') === state.accidental);
+    var tolBtns = document.querySelectorAll('#tolSeg button');
+    for (var j = 0; j < tolBtns.length; j++) tolBtns[j].classList.toggle('on', +tolBtns[j].getAttribute('data-tol') === state.tolerance);
+    var ct = $('confirmToggle');
+    ct.classList.toggle('on', state.confirmSound);
+    ct.setAttribute('aria-checked', state.confirmSound ? 'true' : 'false');
+    $('sensRange').value = state.sensitivity;
+    $('sensVal').textContent = sensWord(state.sensitivity) + ' (' + state.sensitivity + ')';
+  }
+  function openOverlay(ov) { ov.classList.add('open'); ov.setAttribute('aria-hidden', 'false'); }
+  function closeOverlay(ov) { ov.classList.remove('open'); ov.setAttribute('aria-hidden', 'true'); }
+  function openInstSheet() {
+    renderInstSheet();
+    var body = $('instBody');
+    body.scrollTop = 0;
+    openOverlay($('instOverlay'));
+    var act = body.querySelector('.inst-item.on');
+    if (act) {
+      var a = act.getBoundingClientRect(), b = body.getBoundingClientRect();
+      if (a.top < b.top) body.scrollTop -= (b.top - a.top);
+      else if (a.bottom > b.bottom) body.scrollTop += (a.bottom - b.bottom);
+    }
+  }
+  function openCapoSheet() { renderCapoSheet(); openOverlay($('capoOverlay')); }
+  function openSettings() { syncSettingsUI(); openOverlay($('settingsOverlay')); }
+
+  /* =====================================================================
+     디버그 · 공개 API (검증/미리보기용)
+     ===================================================================== */
+  function audioState() { return audio.ctx ? audio.ctx.state : 'none'; }
+  function micInfo() {
+    return {
+      fftSize: audio.analyser ? audio.analyser.fftSize : 0,
+      sampleRate: audio.ctx ? audio.ctx.sampleRate : 0,
+      hasStream: !!audio.stream,
+      rms: runtime.lastRms || 0,
+      gate: gateThreshold(),
+      config: analysisConfig()
+    };
+  }
+
+  window.Tuner = {
+    version: '1.0.0',
+    instruments: INSTRUMENTS,
+    order: INSTRUMENT_ORDER,
+    getState: function () { return JSON.parse(JSON.stringify(state)); },
+    getTargets: getTargets,
+    getTuning: function () { return INSTRUMENTS[state.instrument].chromatic ? null : currentTuning(); },
+    getRuntime: function () {
+      return {
+        mic: runtime.mic, selected: runtime.selected, matched: runtime.matched,
+        det: runtime.det ? JSON.parse(JSON.stringify(runtime.det)) : null,
+        audioState: audioState(), lastTone: runtime.lastTone, chimeCount: runtime.chimeCount,
+        micInfo: micInfo()
+      };
+    },
+    noteName: noteName, midiToFreq: midiToFreq, freqToMidi: freqToMidi,
+    yinDetect: yinDetect, yinDetectDecimated: yinDetectDecimated, downsample2: downsample2,
+    detectPitch: function (buf, sr, opts) {
+      opts = opts || {};
+      return opts.decimate ? yinDetectDecimated(buf, sr, opts) : yinDetect(buf, sr, opts);
+    },
+    setInstrument: switchInstrument, setTuning: switchTuning, setCapo: setCapo, setAuto: setAuto,
+    setOctave12: setOctave12, setA4: setA4, setAccidental: setAccidental, setTolerance: setTolerance,
+    setConfirmSound: setConfirmSound, setSensitivity: setSensitivity,
+    debug: {
+      injectFreq: function (freq) { return applyDetection(+freq, true); },
+      clearSignal: function () { clearDetection(); },
+      playTone: function (freq) { playTone(+freq); },
+      resetChime: function () { runtime.chimeCount = 0; runtime.chimeLatch = false; runtime.lastChime = 0; }
+    }
+  };
+
+  /* =====================================================================
+     초기화
+     ===================================================================== */
+  function init() {
+    state = loadState();
+
+    $('autoToggle').addEventListener('click', function () { setAuto(!state.auto); });
+    $('btnInstrument').addEventListener('click', openInstSheet);
+    $('instClose').addEventListener('click', function () { closeOverlay($('instOverlay')); });
+    $('instOverlay').addEventListener('click', function (e) { if (e.target === this) closeOverlay(this); });
+    $('instBody').addEventListener('click', function (e) {
+      var item = e.target.closest ? e.target.closest('.inst-item') : null;
+      if (item) { switchInstrument(item.getAttribute('data-inst')); renderInstSheet(); return; }
+      var chip = e.target.closest ? e.target.closest('.tuning-chip') : null;
+      if (chip) { switchTuning(chip.getAttribute('data-tuning')); renderInstSheet(); }
+    });
+    $('btnCapo').addEventListener('click', openCapoSheet);
+    $('capoClose').addEventListener('click', function () { closeOverlay($('capoOverlay')); });
+    $('capoOverlay').addEventListener('click', function (e) { if (e.target === this) closeOverlay(this); });
+    $('capoBody').addEventListener('click', function (e) {
+      var cell = e.target.closest ? e.target.closest('.capo-cell') : null;
+      if (cell) { setCapo(+cell.getAttribute('data-capo')); renderCapoSheet(); }
+    });
+    $('btnSettings').addEventListener('click', openSettings);
+    $('settingsClose').addEventListener('click', function () { closeOverlay($('settingsOverlay')); });
+    $('settingsDone').addEventListener('click', function () { closeOverlay($('settingsOverlay')); });
+    $('settingsOverlay').addEventListener('click', function (e) { if (e.target === this) closeOverlay(this); });
+    $('a4Down').addEventListener('click', function () { setA4(state.a4 - 0.5); });
+    $('a4Up').addEventListener('click', function () { setA4(state.a4 + 0.5); });
+    $('a4Reset').addEventListener('click', function () { setA4(440); });
+    $('a4Input').addEventListener('change', function () { var v = parseFloat(this.value); if (isFinite(v)) setA4(v); else syncSettingsUI(); });
+    $('accSeg').addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('button[data-acc]') : null; if (b) setAccidental(b.getAttribute('data-acc')); });
+    $('tolSeg').addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('button[data-tol]') : null; if (b) setTolerance(+b.getAttribute('data-tol')); });
+    $('confirmToggle').addEventListener('click', function () { setConfirmSound(!state.confirmSound); });
+    $('sensRange').addEventListener('input', function () { setSensitivity(+this.value); });
+    $('statusPill').addEventListener('click', function () { if (runtime.mic !== 'on' && runtime.mic !== 'requesting') startMic(); });
+    $('micChip').addEventListener('click', function () { if (runtime.mic !== 'on' && runtime.mic !== 'requesting') startMic(); });
+    $('micBannerClose').addEventListener('click', hideBanner);
+    $('octaveRow').addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('button[data-oct]') : null; if (b) setOctave12(b.getAttribute('data-oct')); });
+
+    var svg = $('hsSvg');
+    svg.addEventListener('click', function (e) {
+      var g = e.target.closest ? e.target.closest('.string-btn') : null;
+      if (g) onStringTap(+g.getAttribute('data-index'));
+    });
+    svg.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        var g = e.target.closest ? e.target.closest('.string-btn') : null;
+        if (g) { e.preventDefault(); onStringTap(+g.getAttribute('data-index')); }
+      }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        ['settingsOverlay', 'instOverlay', 'capoOverlay'].forEach(function (id) {
+          var o = $(id);
+          if (o && o.classList.contains('open')) closeOverlay(o);
+        });
+      }
+    });
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      runtime.mic = 'unsupported';
+      showBanner('이 환경에서는 마이크를 쓸 수 없어요. HTTPS(또는 localhost)로 열면 마이크 음정 감지가 동작합니다. 지금은 줄 버튼으로 기준음을 들으며 조율할 수 있어요.');
+    }
+
+    render();
+    syncSettingsUI();
+    window.__ready = true;
+
+    if ('serviceWorker' in navigator) {
+      var reg = function () { navigator.serviceWorker.register('./sw.js').catch(function () { /* 오프라인 등록 실패 무시 */ }); };
+      if (document.readyState === 'complete') reg(); else window.addEventListener('load', reg);
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

@@ -122,8 +122,9 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
 .capo-btn.on { border-color: rgba(0,214,143,.65); background: rgba(0,214,143,.12); color: var(--mint); }
 .capo-btn.on #capoVal { color: var(--mint); }
 
-/* ============================== octave toggle (12-string) ============================== */
-.octave-row { flex: none; display: flex; justify-content: center; padding-top: 7px; }
+/* ============================== octave toggle (12-string) / headstock toggle ============================== */
+.octave-row, .hs-row { flex: none; display: flex; justify-content: center; padding-top: 7px; }
+.hs-row { padding-top: 6px; }
 .seg { display: inline-flex; background: #1B1E23; border: 1px solid #2A2E35; border-radius: 16px; padding: 3px; gap: 2px; }
 .seg button { height: 26px; padding: 0 12px; border-radius: 13px; font-size: 11.5px; font-weight: 700; color: #8C939D; white-space: nowrap; transition: background .15s, color .15s; }
 .seg button.on { background: rgba(0,214,143,.16); color: var(--mint); box-shadow: inset 0 0 0 1px rgba(0,214,143,.5); }
@@ -296,6 +297,16 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
 .inst-d { font-size: 11.5px; color: var(--muted); line-height: 1.3; }
 .inst-check { margin-left: auto; color: var(--mint); font-weight: 800; font-size: 14px; opacity: 0; }
 .inst-item.on .inst-check { opacity: 1; }
+.hs-chips { display: flex; flex-wrap: wrap; gap: 7px; padding: 8px 4px 4px 42px; }
+.hs-chip {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  padding: 7px 10px; border-radius: 11px; background: #23272D; border: 1px solid #2E333B;
+  font-size: 12px; font-weight: 700; color: #D5D9DE; text-align: left; white-space: nowrap;
+  transition: border-color .12s, background .12s, color .12s;
+}
+.hs-chip small { font-size: 9.5px; font-weight: 600; color: #7F8690; letter-spacing: .1px; line-height: 1.35; }
+.hs-chip.on { border-color: rgba(0,214,143,.65); background: rgba(0,214,143,.13); color: #9DF1D4; }
+.hs-chip.on small { color: rgba(157,241,212,.75); }
 .tuning-chips { display: flex; flex-wrap: wrap; gap: 7px; padding: 8px 4px 4px 42px; }
 .tuning-chip {
   display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
@@ -375,6 +386,13 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     </button>
     <button id="btnCapo" class="capo-btn" type="button" aria-label="카포 프렛 선택"><span>카포</span><span id="capoVal">OFF</span></button>
   </section>
+
+  <div class="hs-row" id="headstockRow" hidden>
+    <div class="seg" role="group" aria-label="기타 6현 헤드스톡 타입">
+      <button type="button" data-hs="3+3" class="on">3+3형</button>
+      <button type="button" data-hs="inline">6인라인형</button>
+    </div>
+  </div>
 
   <div class="octave-row" id="octaveRow" hidden>
     <div class="seg" role="group" aria-label="12현 옥타브 페어 선택">
@@ -589,7 +607,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
   var INSTRUMENT_ORDER = ['guitar6', 'guitar7', 'guitar8', 'guitar12', 'classical6', 'bass4', 'bass5', 'bass6', 'ukulele4', 'chromatic'];
   var DEFAULTS = {
     instrument: 'guitar6', tunings: {}, capo: 0, auto: true, a4: 440,
-    accidental: 'sharp', tolerance: 3, confirmSound: true, sensitivity: 50, octave12: 'base'
+    accidental: 'sharp', tolerance: 5, headstock: '3+3', confirmSound: true, sensitivity: 50, octave12: 'base'
   };
 
   /* =====================================================================
@@ -639,7 +657,8 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     var out = {
       instrument: DEFAULTS.instrument, tunings: {}, capo: DEFAULTS.capo, auto: DEFAULTS.auto,
       a4: DEFAULTS.a4, accidental: DEFAULTS.accidental, tolerance: DEFAULTS.tolerance,
-      confirmSound: DEFAULTS.confirmSound, sensitivity: DEFAULTS.sensitivity, octave12: DEFAULTS.octave12
+      headstock: DEFAULTS.headstock, confirmSound: DEFAULTS.confirmSound, sensitivity: DEFAULTS.sensitivity,
+      octave12: DEFAULTS.octave12, tolV2: true
     };
     if (typeof s.instrument === 'string' && INSTRUMENTS[s.instrument]) out.instrument = s.instrument;
     if (s.tunings && typeof s.tunings === 'object') {
@@ -652,6 +671,10 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     if (s.a4 != null && isFinite(+s.a4)) out.a4 = clamp(Math.round(+s.a4 * 10) / 10, 415, 466);
     if (s.accidental === 'flat' || s.accidental === 'sharp') out.accidental = s.accidental;
     if (+s.tolerance === 2 || +s.tolerance === 3 || +s.tolerance === 5) out.tolerance = +s.tolerance;
+    /* v1 기본값(±3)이 저장돼 있던 기기는 새 기본값 ±5로 1회 이전 (이후 직접 고른 ±3은 유지) */
+    if (s.tolV2 !== true && out.tolerance === 3) out.tolerance = 5;
+    out.tolV2 = true;
+    if (s.headstock === '3+3' || s.headstock === 'inline') out.headstock = s.headstock;
     if (typeof s.confirmSound === 'boolean') out.confirmSound = s.confirmSound;
     if (s.sensitivity != null && isFinite(+s.sensitivity)) out.sensitivity = clamp(Math.round(+s.sensitivity), 0, 100);
     if (s.octave12 === 'octave' || s.octave12 === 'base') out.octave12 = s.octave12;
@@ -1131,6 +1154,14 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     runtime.freqHist.length = 0; runtime.chimeLatch = false;
     saveState(); render();
   }
+  function setHeadstock(mode) {
+    if (mode !== '3+3' && mode !== 'inline') return;
+    if (mode === state.headstock) return;
+    state.headstock = mode;
+    runtime.selected = null; runtime.matched = null; runtime.det = null;
+    runtime.freqHist.length = 0; runtime.silence = 0; runtime.chimeLatch = false;
+    saveState(); render();
+  }
   function setA4(v) {
     var n = +v;
     if (!isFinite(n)) { syncSettingsUI(); return; }
@@ -1178,7 +1209,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
   /* =====================================================================
      헤드스톡 SVG 빌더
      ===================================================================== */
-  var ROW_Y = { 1: [214], 2: [174, 254], 3: [136, 214, 292], 4: [122, 183, 244, 305] };
+  var ROW_Y = { 1: [214], 2: [174, 254], 3: [136, 214, 292], 4: [122, 183, 244, 305], 6: [99, 143, 187, 231, 275, 319] };
   var FAM = {
     guitar:    { hw: 77, crown: 42, nh: 42, postL: 128, postR: 232, keyW: 19, keyH: 15, woodL: 103 },
     classical: { hw: 72, crown: 46, nh: 42, postL: 144, postR: 216, keyW: 19, keyH: 15, woodL: 108 },
@@ -1207,6 +1238,11 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     }
     d += ' Z';
     return d;
+  }
+
+  /* 6인라인(스트랫 · 텔레 스타일) 헤드스톡 실루엣 — 왼쪽에 페그 6개 일렬 */
+  function buildInlineWoodPath() {
+    return 'M 140 346 C 128 336 112 322 104 298 C 94 262 94 220 100 178 C 103 150 108 122 122 98 C 136 72 160 56 188 58 C 218 60 236 82 241 116 C 247 160 243 214 234 264 C 228 300 222 326 222 346 Z';
   }
 
   function buildWoodPath(f) {
@@ -1244,8 +1280,9 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     var inst = INSTRUMENTS[state.instrument];
     var family = inst.family || 'guitar';
     var f = FAM[family] || FAM.guitar;
-    var left = (inst.layout && inst.layout.L) || [];
-    var right = (inst.layout && inst.layout.R) || [];
+    var inline = state.instrument === 'guitar6' && state.headstock === 'inline';
+    var left = inline ? [0, 1, 2, 3, 4, 5] : ((inst.layout && inst.layout.L) || []);
+    var right = inline ? [] : ((inst.layout && inst.layout.R) || []);
     var nL = left.length, nR = right.length;
     var maxN = Math.max(nL, nR);
     var rowsL = ROW_Y[nL] || [], rowsR = ROW_Y[nR] || [];
@@ -1255,7 +1292,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     var tuning = currentTuning();
     var m = targets.length;
     var cx = 180, ny = 346, nh = f.nh;
-    var wood = buildWoodPath(f);
+    var wood = inline ? buildInlineWoodPath() : buildWoodPath(f);
     var pairDy = 11.5;
     var s = '';
 
@@ -1271,10 +1308,10 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     s += '<clipPath id="woodClip"><path d="' + wood + '"/></clipPath>';
     s += '</defs>';
 
-    /* 코스별 행 위치 */
+    /* 코스별 행 위치 — side=페그(줄) 방향, btnSide=화면의 버튼 열 (6인라인은 왼쪽 페그 / 오른쪽 버튼) */
     var rowOf = {};
-    for (var a = 0; a < nL; a++) rowOf[left[a]] = { side: 'L', y: rowsL[nL - 1 - a] };
-    for (var b = 0; b < nR; b++) rowOf[right[b]] = { side: 'R', y: rowsR[nR - 1 - b] };
+    for (var a = 0; a < nL; a++) rowOf[left[a]] = { side: 'L', btnSide: inline ? 'R' : 'L', y: rowsL[nL - 1 - a] };
+    for (var b = 0; b < nR; b++) rowOf[right[b]] = { side: 'R', btnSide: inline ? 'L' : 'R', y: rowsR[nR - 1 - b] };
 
     /* 페그(포스트) 목록: 현 수와 정확히 일치 */
     var pegs = [];
@@ -1282,7 +1319,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       for (var k = 0; k < n; k++) {
         var course = list[k];
         var y = rows[n - 1 - k];
-        var px = side === 'L' ? f.postL : f.postR;
+        var px = inline ? 132 : (side === 'L' ? f.postL : f.postR);
         if (pairs) {
           pegs.push({ course: course, member: 0, side: side, rowY: y, pegY: y - pairDy, x: px, y: y - pairDy });
           pegs.push({ course: course, member: 1, side: side, rowY: y, pegY: y + pairDy, x: px, y: y + pairDy });
@@ -1302,8 +1339,9 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       if (family === 'classical') continue; /* 클래식은 슬롯 헤드 */
       var kx = pk.side === 'L' ? kxL : kxR;
       var edge = pk.side === 'L' ? edgeL : edgeR;
-      var x0 = Math.min(kx, edge), wsh = Math.abs(edge - kx);
       var rx = pairs ? f.keyW - 3 : f.keyW, ry = pairs ? f.keyH - 5 : f.keyH;
+      if (inline) { kx = 80; edge = 132; rx = 12.5; ry = 15.5; }
+      var x0 = Math.min(kx, edge), wsh = Math.abs(edge - kx);
       s += '<g class="peg-key">';
       s += '<rect x="' + x0.toFixed(1) + '" y="' + (pk.pegY - 4).toFixed(1) + '" width="' + wsh.toFixed(1) + '" height="8" rx="3" fill="url(#shaftGrad)"/>';
       s += '<ellipse cx="' + kx.toFixed(1) + '" cy="' + pk.pegY.toFixed(1) + '" rx="' + rx + '" ry="' + ry + '" fill="url(#keyGrad)" stroke="#3E444B" stroke-width="1.2"/>';
@@ -1360,7 +1398,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
         var nx = nxc + (pairs ? (mem === 0 ? -1.7 : 1.7) : 0);
         var nx2 = cx + (nx - cx) * 1.14;
         var sw = stringWidth(family, c1, m) * (pairs ? (mem === 0 ? 1 : 0.78) : 1);
-        s += '<path class="string-line" data-course="' + c1 + '" data-member="' + mem + '" d="M ' + peg.x + ' ' + peg.y + ' L ' + nx.toFixed(1) + ' 351 L ' + nx2.toFixed(1) + ' 460" stroke-width="' + sw.toFixed(2) + '"/>';
+        s += '<path class="string-line" data-course="' + c1 + '" data-member="' + mem + '" data-side="' + (peg.side === 'L' ? 'left' : 'right') + '" d="M ' + peg.x + ' ' + peg.y + ' L ' + nx.toFixed(1) + ' 351 L ' + nx2.toFixed(1) + ' 460" stroke-width="' + sw.toFixed(2) + '"/>';
       }
     }
 
@@ -1388,7 +1426,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       var t = targets[i2];
       var ro = rowOf[i2];
       if (!ro) continue;
-      var bx = ro.side === 'L' ? 36 : 324;
+      var bx = ro.btnSide === 'L' ? 36 : 324;
       var by = ro.y;
       var main = t.letter;
       var sub;
@@ -1402,7 +1440,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       }
       var mainY = rBtn >= 22 ? -3 : -2.5;
       var subY = rBtn >= 22 ? 15.5 : 13.5;
-      s += '<g class="string-btn" data-index="' + i2 + '" role="button" tabindex="0" aria-label="' + t.name + ' 기준음 재생" transform="translate(' + bx + ' ' + by + ')">';
+      s += '<g class="string-btn" data-index="' + i2 + '" data-side="' + (ro.side === 'L' ? 'left' : 'right') + '" role="button" tabindex="0" aria-label="' + t.name + ' 기준음 재생" transform="translate(' + bx + ' ' + by + ')">';
       s += '<circle class="sb-circle" r="' + rBtn + '"/>';
       s += '<text class="sb-main" y="' + mainY + '" dominant-baseline="central">' + main + '</text>';
       s += '<text class="sb-sub" y="' + subY + '" dominant-baseline="central">' + sub + '</text>';
@@ -1458,11 +1496,21 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     octRow.hidden = state.instrument !== 'guitar12';
     var segBtns = octRow.querySelectorAll('button');
     for (var i = 0; i < segBtns.length; i++) segBtns[i].classList.toggle('on', segBtns[i].getAttribute('data-oct') === state.octave12);
+    var hsRow = $('headstockRow');
+    hsRow.hidden = state.instrument !== 'guitar6';
+    var hsBtns = hsRow.querySelectorAll('button');
+    for (var h = 0; h < hsBtns.length; h++) hsBtns[h].classList.toggle('on', hsBtns[h].getAttribute('data-hs') === state.headstock);
     var svg = $('hsSvg');
     if (inst.chromatic) { svg.innerHTML = buildWheel(); svg.classList.add('mode-wheel'); }
     else { svg.innerHTML = buildHeadstock(); svg.classList.remove('mode-wheel'); }
     updateMeterAndStatus();
     updateMicChip();
+  }
+
+  function stringSideOf(index) {
+    /* 줄(페그) 방향 — 렌더된 줄 버튼의 data-side와 100% 연동 */
+    var btn = document.querySelector('.string-btn[data-index="' + index + '"]');
+    return (btn && btn.getAttribute('data-side') === 'right') ? 'right' : 'left';
   }
 
   function updateMeterAndStatus() {
@@ -1546,9 +1594,15 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       else {
         var cr = det.cents < 0 ? -Math.round(-det.cents) : Math.round(det.cents);
         var cs = (cr < 0 ? '-' : '+') + Math.abs(cr) + '¢';
-        if (inst.chromatic) text = cr < 0 ? ('조금 낮춰요 (' + cs + ')') : ('조금 높여요 (' + cs + ')');
-        else if (cr < 0) { text = '조금 더 감으세요 (' + cs + ')'; cls = 'flat'; }
-        else { text = '조금 더 푸세요 (' + cs + ')'; cls = 'sharp'; }
+        if (inst.chromatic) text = cr < 0 ? ('조금 낮아요 (' + cs + ')') : ('조금 높아요 (' + cs + ')');
+        else {
+          /* 왼쪽 페그 줄: 낮음 → 시계 반대방향(↺), 높음 → 시계방향(↻)
+             오른쪽 페그 줄: 낮음 → 시계방향(↻), 높음 → 시계 반대방향(↺) */
+          var side = stringSideOf(det.stringIndex);
+          var clockwise = side === 'left' ? (cr > 0) : (cr < 0);
+          text = clockwise ? ('시계방향으로 돌리세요 ↻ (' + cs + ')') : ('시계 반대방향으로 돌리세요 ↺ (' + cs + ')');
+          cls = cr < 0 ? 'flat' : 'sharp';
+        }
       }
     } else {
       if (state.auto) text = '줄을 튕겨 튜닝을 시작하세요';
@@ -1600,7 +1654,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       var ids = GROUPS[g][1];
       for (var k = 0; k < ids.length; k++) {
         var id = ids[k], inst = INSTRUMENTS[id], on = state.instrument === id;
-        var desc = inst.chromatic ? 'C0 ~ B7 모든 음 자동 감지' : findTuning(id, currentTuningId(id)).name;
+        var desc = inst.chromatic ? 'C0 ~ B7 모든 음 자동 감지' : findTuning(id, currentTuningId(id)).name + (id === 'guitar6' ? ' · ' + (state.headstock === 'inline' ? '6인라인형' : '3+3형') : '');
         html += '<div class="inst-block' + (on ? ' open' : '') + '">';
         html += '<button class="inst-item' + (on ? ' on' : '') + '" data-inst="' + id + '" type="button">' +
           '<span class="inst-radio"></span>' +
@@ -1608,6 +1662,12 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
           '<span class="inst-check">✓</span>' +
         '</button>';
         if (on && !inst.chromatic) {
+          if (id === 'guitar6') {
+            html += '<div class="hs-chips" role="group" aria-label="기타 6현 헤드스톡 타입">';
+            html += '<button class="hs-chip' + (state.headstock === '3+3' ? ' on' : '') + '" data-hs="3+3" type="button">기타 6현 (3+3)<small>어쿠스틱 · 레스폴</small></button>';
+            html += '<button class="hs-chip' + (state.headstock === 'inline' ? ' on' : '') + '" data-hs="inline" type="button">기타 6현 (6인라인)<small>스트랫 · 텔레</small></button>';
+            html += '</div>';
+          }
           html += '<div class="tuning-chips">';
           for (var t = 0; t < inst.tunings.length; t++) {
             var tn = inst.tunings[t];
@@ -1697,7 +1757,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       return opts.decimate ? yinDetectDecimated(buf, sr, opts) : yinDetect(buf, sr, opts);
     },
     setInstrument: switchInstrument, setTuning: switchTuning, setCapo: setCapo, setAuto: setAuto,
-    setOctave12: setOctave12, setA4: setA4, setAccidental: setAccidental, setTolerance: setTolerance,
+    setOctave12: setOctave12, setHeadstock: setHeadstock, setA4: setA4, setAccidental: setAccidental, setTolerance: setTolerance,
     setConfirmSound: setConfirmSound, setSensitivity: setSensitivity,
     debug: {
       injectFreq: function (freq) { return applyDetection(+freq, true); },
@@ -1720,6 +1780,8 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     $('instBody').addEventListener('click', function (e) {
       var item = e.target.closest ? e.target.closest('.inst-item') : null;
       if (item) { switchInstrument(item.getAttribute('data-inst')); renderInstSheet(); return; }
+      var hsChip = e.target.closest ? e.target.closest('.hs-chip') : null;
+      if (hsChip) { setHeadstock(hsChip.getAttribute('data-hs')); renderInstSheet(); return; }
       var chip = e.target.closest ? e.target.closest('.tuning-chip') : null;
       if (chip) { switchTuning(chip.getAttribute('data-tuning')); renderInstSheet(); }
     });
@@ -1746,6 +1808,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     $('micChip').addEventListener('click', function () { if (runtime.mic !== 'on' && runtime.mic !== 'requesting') startMic(); });
     $('micBannerClose').addEventListener('click', hideBanner);
     $('octaveRow').addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('button[data-oct]') : null; if (b) setOctave12(b.getAttribute('data-oct')); });
+    $('headstockRow').addEventListener('click', function (e) { var b = e.target.closest ? e.target.closest('button[data-hs]') : null; if (b) setHeadstock(b.getAttribute('data-hs')); });
 
     var svg = $('hsSvg');
     svg.addEventListener('click', function (e) {

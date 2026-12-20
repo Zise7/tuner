@@ -607,9 +607,21 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
   var runtime = {
     mic: 'off', manualMicOff: false, selected: null, matched: null, det: null, wrongString: false,
     freqHist: [], silence: 0, chimeLatch: false, lastChime: 0, chimeCount: 0,
-    lastTone: null, toneSource: null, lastRms: 0
+    lastTone: null, toneSource: null, lastRms: 0,
+    prevRms: 0, attackMask: 0, anchorFreq: 0, candidate: null, candidateCount: 0
   };
-  var audio = { ctx: null, stream: null, source: null, analyser: null, rawBuf: null, raf: 0, lastAnalyze: 0 };
+  var audio = { ctx: null, stream: null, source: null, highpass: null, lowpass: null, analyser: null, rawBuf: null, raf: 0, lastAnalyze: 0, chain: '' };
+
+  /* v2 추적 상태 초기화 (프레임 파이프라인) */
+  function resetPipeline() {
+    runtime.freqHist.length = 0;
+    runtime.silence = 0;
+    runtime.prevRms = 0;
+    runtime.attackMask = 0;
+    runtime.anchorFreq = 0;
+    runtime.candidate = null;
+    runtime.candidateCount = 0;
+  }
 
   function $(id) { return document.getElementById(id); }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -695,19 +707,70 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
   }
 
   /* =====================================================================
-     YIN 피치 감지 (de Cheveigné & Kawahara 2002) + 포물선 보간
+     YIN 피치 감지 v2 (de Cheveigné & Kawahara 2002) + DC 제거 + 포물선 보간
+     + 배음/옥타브 역검증(서브하모닉 구조 · 기본음 에너지 검증)
      ===================================================================== */
+  var HANN_CACHE = {};
+  function hannWindow(n) {
+    if (HANN_CACHE[n]) return HANN_CACHE[n];
+    var w = new Float32Array(n);
+    for (var i = 0; i < n; i++) w[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1));
+    HANN_CACHE[n] = w;
+    return w;
+  }
+  /* Hann 윈도우 단일 주파수 DFT 진폭 (순수 사인 진폭 A → A) */
+  function goertzelAmp(x, sampleRate, freq) {
+    var n = x.length;
+    if (n < 8 || !(freq > 0) || freq >= sampleRate * 0.5) return 0;
+    var win = hannWindow(n);
+    var w = 2 * Math.PI * freq / sampleRate;
+    var cw = Math.cos(w), sw = Math.sin(w);
+    var c = 1, s = 0, re = 0, im = 0, wsum = 0, v;
+    for (var i = 0; i < n; i++) {
+      v = x[i] * win[i];
+      re += v * c; im -= v * s; wsum += win[i];
+      var nc = c * cw - s * sw; s = s * cw + c * sw; c = nc;
+    }
+    return wsum > 0 ? 2 * Math.sqrt(re * re + im * im) / wsum : 0;
+  }
+  /* 후보 주파수가 스펙트럼상 '진짜 국소 피크'인지 확인 — 저음 험(예: 45Hz)이 인접 빈으로
+     새는 누설(36.7Hz 등)을 기본음 에너지로 오인하지 않도록 ±1빈보다 진폭이 커야 한다 */
+  function hasFundamentalPeak(x, sampleRate, freq, floor) {
+    var amp = goertzelAmp(x, sampleRate, freq);
+    if (amp < floor) return false;
+    var bw = sampleRate / x.length;
+    if (freq - bw < 1) return true;
+    var aLo = goertzelAmp(x, sampleRate, freq - bw);
+    var aHi = goertzelAmp(x, sampleRate, freq + bw);
+    return amp > aLo && amp > aHi;
+  }
+
   function yinDetect(input, sampleRate, opts) {
     opts = opts || {};
     var minFreq = opts.minFreq || 27;
     var maxFreq = opts.maxFreq || 1250;
-    var threshold = opts.threshold !== undefined ? opts.threshold : 0.14;
+    var threshold = opts.threshold !== undefined ? opts.threshold : 0.20;
+    var maxAp = opts.maxAperiodicity !== undefined ? opts.maxAperiodicity : 0.42;
     var N = input.length;
     var tauMin = Math.max(2, Math.floor(sampleRate / maxFreq));
     var tauMax = Math.min(Math.floor(sampleRate / minFreq), Math.floor(N / 2));
     if (opts.tauMin != null) tauMin = Math.max(2, Math.floor(opts.tauMin));
     if (opts.tauMax != null) tauMax = Math.min(Math.floor(N / 2), Math.ceil(opts.tauMax));
     if (tauMax <= tauMin + 2) return null;
+
+    /* 0) 프레임 DC 오프셋 제거 */
+    var sum0 = 0, i0;
+    for (i0 = 0; i0 < N; i0++) sum0 += input[i0];
+    var mean = sum0 / N;
+    var x = input, s2 = 0;
+    if (Math.abs(mean) > 1e-7) {
+      x = new Float32Array(N);
+      for (i0 = 0; i0 < N; i0++) { var xv = input[i0] - mean; x[i0] = xv; s2 += xv * xv; }
+    } else {
+      for (i0 = 0; i0 < N; i0++) s2 += input[i0] * input[i0];
+    }
+    var xrms = Math.sqrt(s2 / N);
+    if (!(xrms > 1e-9)) return null;
     var W = N - tauMax;
 
     /* 1) 차이 함수 d(tau) */
@@ -715,13 +778,13 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     for (var tau = 1; tau <= tauMax; tau++) {
       var sum = 0, j = 0;
       for (; j + 3 < W; j += 4) {
-        var a0 = input[j] - input[j + tau];
-        var a1 = input[j + 1] - input[j + 1 + tau];
-        var a2 = input[j + 2] - input[j + 2 + tau];
-        var a3 = input[j + 3] - input[j + 3 + tau];
+        var a0 = x[j] - x[j + tau];
+        var a1 = x[j + 1] - x[j + 1 + tau];
+        var a2 = x[j + 2] - x[j + 2 + tau];
+        var a3 = x[j + 3] - x[j + 3 + tau];
         sum += a0 * a0 + a1 * a1 + a2 * a2 + a3 * a3;
       }
-      for (; j < W; j++) { var a = input[j] - input[j + tau]; sum += a * a; }
+      for (; j < W; j++) { var a = x[j] - x[j + tau]; sum += a * a; }
       d[tau] = sum;
     }
 
@@ -734,16 +797,23 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       cmnd[t] = running > 0 ? d[t] * t / running : 1;
     }
 
-    /* 3) 절대 임계값 → 첫 번째 딥, 없으면 전역 최솟값 */
-    var tauEst = -1;
-    for (var t2 = tauMin; t2 <= tauMax; t2++) {
-      if (cmnd[t2] < threshold) {
-        while (t2 + 1 <= tauMax && cmnd[t2 + 1] < cmnd[t2]) t2++;
-        tauEst = t2;
-        break;
+    /* 3) 절대 임계값 → 첫 번째 딥, 없으면 완화 임계값 첫 딥, 없으면 전역 최솟값 */
+    function firstDipBelow(th) {
+      for (var t2 = tauMin; t2 <= tauMax; t2++) {
+        if (cmnd[t2] < th) {
+          while (t2 + 1 <= tauMax && cmnd[t2 + 1] < cmnd[t2]) t2++;
+          return t2;
+        }
       }
+      return -1;
     }
-    var usedGlobal = false;
+    var usedGlobal = false, usedRelaxed = false;
+    var tauEst = firstDipBelow(threshold);
+    if (tauEst === -1) {
+      var relaxedTh = Math.min(maxAp, Math.max(0.26, threshold + 0.06));
+      tauEst = firstDipBelow(relaxedTh);
+      if (tauEst !== -1) usedRelaxed = true;
+    }
     if (tauEst === -1) {
       var best = tauMin;
       for (var t3 = tauMin + 1; t3 <= tauMax; t3++) if (cmnd[t3] < cmnd[best]) best = t3;
@@ -751,7 +821,61 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       usedGlobal = true;
     }
 
-    /* 4) 포물선 보간 (sub-sample 정밀도) */
+    /* 4) 배음/옥타브 역검증 — 1차 tauEst가 배음(2배·3배)일 때
+          tauK = k * tauEst 근방의 주기성(cmnd) + 실제 기본음 에너지(Goertzel)를
+          함께 확인해 진짜 기본음을 채택. 거짓 서브하모닉(E4→A2 등)은 에너지 0으로 차단 */
+    var ampFloor = 0.05 * xrms;
+    var tauBase = tauEst;
+    var rescue = 0, rescueUp = 0, fundVerified = false;
+    var cmndAtBase = cmnd[tauBase];
+    var downCands = [];
+    for (var k = 2; k <= 3; k++) {
+      var center = Math.round(tauBase * k);
+      if (center - 4 > tauMax) break;
+      if (center < tauMin) continue;
+      var winK = Math.max(4, Math.round(center * 0.03));
+      var loK = Math.max(tauMin, center - winK), hiK = Math.min(tauMax, center + winK);
+      if (hiK <= loK) continue;
+      var bestK = loK;
+      for (var tk = loK + 1; tk <= hiK; tk++) if (cmnd[tk] < cmnd[bestK]) bestK = tk;
+      var cK = cmnd[bestK];
+      var periodic = (cK < Math.max(0.24, cmndAtBase + 0.08)) || (cK < cmndAtBase * 1.45 && cK < 0.28);
+      if (!periodic || cK > maxAp) continue;
+      var fK = sampleRate / bestK;
+      if (fK < minFreq * 0.97) continue;
+      if (!hasFundamentalPeak(x, sampleRate, fK, ampFloor)) continue;
+      downCands.push({ tau: bestK, k: k });
+    }
+    if (downCands.length) {
+      downCands.sort(function (p, q) { return q.tau - p.tau; });
+      tauEst = downCands[0].tau;
+      rescue = downCands[0].k;
+    }
+
+    /* 4b) 선택된 주기의 기본음 에너지가 실제로 없으면(저음 험 등으로 2T·3T가 최소가 된 경우)
+           옥타브/12도 위 후보(tau/2, tau/3) 근방의 cmnd 지역 최솟값 중 주기성·에너지가 있는 쪽으로 보정 */
+    for (var upPass = 0; upPass < 3; upPass++) {
+      if (hasFundamentalPeak(x, sampleRate, sampleRate / tauEst, ampFloor)) { fundVerified = true; break; }
+      var improved = false;
+      for (var ku = 2; ku <= 3; ku++) {
+        var upCenter = Math.round(tauEst / ku);
+        var winU = Math.max(4, Math.round(upCenter * 0.03));
+        var loU = Math.max(tauMin, upCenter - winU), hiU = Math.min(tauMax, upCenter + winU);
+        if (hiU <= loU) continue;
+        var upT = loU;
+        for (var tu = loU + 1; tu <= hiU; tu++) if (cmnd[tu] < cmnd[upT]) upT = tu;
+        if (cmnd[upT] > maxAp) continue;
+        var fUp = sampleRate / upT;
+        if (fUp > maxFreq * 1.03) continue;
+        if (hasFundamentalPeak(x, sampleRate, fUp, ampFloor)) {
+          tauEst = upT; rescueUp = ku; rescue = 0; improved = true; fundVerified = true;
+          break;
+        }
+      }
+      if (!improved) break;
+    }
+
+    /* 5) 포물선 보간 (sub-sample 정밀도) */
     var betterTau = tauEst;
     if (tauEst > tauMin && tauEst < tauMax) {
       var s0 = cmnd[tauEst - 1], s1 = cmnd[tauEst], s2 = cmnd[tauEst + 1];
@@ -763,13 +887,13 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       }
     }
 
-    /* 5) 비주기성 */
+    /* 6) 비주기성 · 범위 · 기본음 에너지 최종 검증 */
     var ap = cmnd[tauEst];
-    var maxAp = opts.maxAperiodicity !== undefined ? opts.maxAperiodicity : 0.35;
     if (ap > maxAp) return null;
     var freq = sampleRate / betterTau;
     if (freq < minFreq * 0.97 || freq > maxFreq * 1.03) return null;
-    return { freq: freq, tau: betterTau, aperiodicity: ap, globalMin: usedGlobal };
+    if (!fundVerified && !hasFundamentalPeak(x, sampleRate, freq, ampFloor)) return null;
+    return { freq: freq, tau: betterTau, aperiodicity: ap, globalMin: usedGlobal, relaxed: usedRelaxed, rescue: rescue, rescueUp: rescueUp };
   }
 
   /* 2배 데시메이션(저음용) → 2차 정밀화: 전체 샘플레이트에서 좁은 tau 범위 재탐색 */
@@ -913,8 +1037,34 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
      마이크 · 분석 루프
      ===================================================================== */
   function gateThreshold() {
-    /* sensitivity 0..100 → RMS 게이트 0.02(둔감) .. 0.0008(민감) */
-    return 0.0008 * Math.pow(25, (100 - state.sensitivity) / 100);
+    /* v2: sensitivity 0..100 → 오픈 게이트 RMS 0.009(둔감) .. 0.0004(민감), 50 ≈ 0.0019 */
+    return 0.0004 * Math.pow(22.5, (100 - state.sensitivity) / 100);
+  }
+  function holdGateThreshold() { return gateThreshold() * 0.45; }
+
+  /* Web Audio 사전 대역통과 필터 컷오프 — 악기·튜닝·카포에 따라 즉시 갱신 */
+  function filterCutoffs() {
+    var inst = INSTRUMENTS[state.instrument];
+    var lo = 27, hi = 1250;
+    if (!inst.chromatic) {
+      var targets = getTargets();
+      if (targets.length) {
+        lo = Infinity; hi = 0;
+        for (var i = 0; i < targets.length; i++) { if (targets[i].freq < lo) lo = targets[i].freq; if (targets[i].freq > hi) hi = targets[i].freq; }
+      }
+    }
+    return {
+      highpass: Math.round(Math.max(24, lo * 0.72) * 100) / 100,
+      lowpass: Math.round(Math.min(2200, Math.max(900, hi * 3.0)) * 100) / 100
+    };
+  }
+  function applyFilters() {
+    if (!audio.highpass || !audio.lowpass) return;
+    var cuts = filterCutoffs();
+    try {
+      if (Math.abs(audio.highpass.frequency.value - cuts.highpass) > 0.01) audio.highpass.frequency.value = cuts.highpass;
+      if (Math.abs(audio.lowpass.frequency.value - cuts.lowpass) > 0.01) audio.lowpass.frequency.value = cuts.lowpass;
+    } catch (e) { /* 무시 */ }
   }
 
   function analysisConfig() {
@@ -926,7 +1076,8 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     lo = Math.max(25, lo * Math.pow(2, -4.5 / 12));
     hi = Math.min(1600, hi * Math.pow(2, 4.5 / 12));
     if (inst.family === 'bass') return { fftSize: 8192, decimate: true, minFreq: lo, maxFreq: hi, interval: 70 };
-    return { fftSize: 4096, decimate: false, minFreq: lo, maxFreq: hi, interval: 50 };
+    /* v2: 기타·클래식·우쿨렐레 포함 전 악기 8192 샘플(~170ms@48kHz) 풀레이트 */
+    return { fftSize: 8192, decimate: false, minFreq: lo, maxFreq: hi, interval: 50 };
   }
 
   function setMicStatus(status, bannerMsg) {
@@ -1008,6 +1159,8 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     if (manual) runtime.manualMicOff = true;
     if (audio.raf) { try { cancelAnimationFrame(audio.raf); } catch (e) { /* 무시 */ } audio.raf = 0; }
     if (audio.source) { try { audio.source.disconnect(); } catch (e) { /* 무시 */ } audio.source = null; }
+    if (audio.highpass) { try { audio.highpass.disconnect(); } catch (e) { /* 무시 */ } audio.highpass = null; }
+    if (audio.lowpass) { try { audio.lowpass.disconnect(); } catch (e) { /* 무시 */ } audio.lowpass = null; }
     if (audio.stream) {
       try {
         var tracks = audio.stream.getTracks ? audio.stream.getTracks() : [];
@@ -1017,8 +1170,8 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     }
     audio.analyser = null;
     audio.rawBuf = null;
-    runtime.freqHist.length = 0;
-    runtime.silence = 0;
+    audio.chain = '';
+    resetPipeline();
     runtime.det = null;
     runtime.matched = null;
     setMicStatus('off');
@@ -1042,15 +1195,27 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       if (!ctx) throw new Error('audio-unavailable');
       audio.stream = stream;
       audio.source = ctx.createMediaStreamSource(stream);
+      /* v2 사전 대역통과 필터 체인: source → highpass → lowpass → analyser */
+      audio.highpass = ctx.createBiquadFilter();
+      audio.highpass.type = 'highpass';
+      audio.highpass.Q.value = 0.707;
+      audio.lowpass = ctx.createBiquadFilter();
+      audio.lowpass.type = 'lowpass';
+      audio.lowpass.Q.value = 0.707;
       audio.analyser = ctx.createAnalyser();
       var cfg = analysisConfig();
       audio.analyser.fftSize = cfg.fftSize;
       audio.analyser.smoothingTimeConstant = 0;
       audio.rawBuf = new Float32Array(cfg.fftSize);
-      audio.source.connect(audio.analyser);
+      var cuts = filterCutoffs();
+      audio.highpass.frequency.value = cuts.highpass;
+      audio.lowpass.frequency.value = cuts.lowpass;
+      audio.source.connect(audio.highpass);
+      audio.highpass.connect(audio.lowpass);
+      audio.lowpass.connect(audio.analyser);
+      audio.chain = 'source>highpass>lowpass>analyser';
       runtime.mic = 'on';
-      runtime.silence = 0;
-      runtime.freqHist.length = 0;
+      resetPipeline();
       hideBanner();
       updateMicChip();
       updateMeterAndStatus();
@@ -1086,38 +1251,118 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     audio.raf = requestAnimationFrame(tick);
   }
 
+  /* v2 가중 중앙값 — 최근 프레임에 큰 가중치(1 .. 2.5) */
+  function weightedMedian(hist) {
+    var n = hist.length;
+    if (!n) return null;
+    if (n === 1) return hist[0];
+    var arr = [], total = 0, i;
+    for (i = 0; i < n; i++) {
+      var r = i / (n - 1);
+      var w = 1 + 1.5 * r * r;
+      arr.push({ f: hist[i], w: w });
+      total += w;
+    }
+    arr.sort(function (a, b) { return a.f - b.f; });
+    var acc = 0;
+    for (i = 0; i < n; i++) {
+      acc += arr[i].w;
+      if (acc >= total / 2) return arr[i].f;
+    }
+    return arr[n - 1].f;
+  }
+
+  /* v2 한 프레임 처리 파이프라인:
+     DC 제거 → 적응 게이트(오픈/홀드 하이스테리시스) → 어택 과도기 마스킹 →
+     YIN v2 → 큰 폭 점프(>150¢) 3프레임 락 → 가중 중앙값 스무딩 */
+  function processFrame(raw, sr, cfg) {
+    var n = raw.length, i, mean = 0, v;
+    for (i = 0; i < n; i++) mean += raw[i];
+    mean /= n;
+    var sum = 0;
+    for (i = 0; i < n; i++) { v = raw[i] - mean; sum += v * v; }
+    var rms = Math.sqrt(sum / n);
+    runtime.lastRms = rms;
+    var openGate = gateThreshold();
+    var holdGate = openGate * 0.45;
+    /* 히스테리시스: 감지 중일 땐 holdGate(0.45배)로 서스테인 끝까지 추적 */
+    var activeGate = runtime.det ? holdGate : openGate;
+    if (rms < activeGate) {
+      runtime.silence++;
+      runtime.prevRms = rms;
+      runtime.candidate = null; runtime.candidateCount = 0;
+      /* 서스테인 보호: 잠깐 작아진 프레임으로는 히스토리를 비우지 않고,
+         완전 무음이 14프레임(약 0.7~1.0초) 이상 이어질 때만 초기화 */
+      if (runtime.silence >= 14) {
+        if (runtime.det) clearDetection();
+        runtime.freqHist.length = 0;
+        runtime.anchorFreq = 0;
+        runtime.attackMask = 0;
+      }
+      return { state: 'silence', rms: rms, silence: runtime.silence, activeGate: activeGate };
+    }
+    runtime.silence = 0;
+    var prev = runtime.prevRms || 0;
+    runtime.prevRms = rms;
+    /* 피킹 직후 어택 과도기 마스킹 — RMS가 직전 대비 2.2배 초과 & 게이트 2배 초과면
+       이 프레임 + 다음 1프레임(총 2프레임) 주파수 갱신/히스토리를 건너뜀 */
+    if (runtime.attackMask > 0) {
+      runtime.attackMask--;
+      return { state: 'attack', rms: rms, masked: true };
+    }
+    if (prev > 0 && rms > prev * 2.2 && rms > openGate * 2) {
+      runtime.attackMask = 1;
+      runtime.freqHist.length = 0;
+      runtime.candidate = null; runtime.candidateCount = 0;
+      return { state: 'attack', rms: rms, masked: true };
+    }
+    var opts = { minFreq: cfg.minFreq, maxFreq: cfg.maxFreq, threshold: 0.20, maxAperiodicity: 0.42 };
+    var res = cfg.decimate ? yinDetectDecimated(raw, sr, opts) : yinDetect(raw, sr, opts);
+    if (!res) return { state: 'nodet', rms: rms };
+    /* 안정적 다중 프레임 추적 (옥타브 점프 방어 + 줄 락) */
+    var anchor = runtime.anchorFreq;
+    if (anchor > 0) {
+      var jumpC = Math.abs(1200 * Math.log2(res.freq / anchor));
+      if (jumpC > 150) {
+        if (runtime.candidate != null && Math.abs(1200 * Math.log2(res.freq / runtime.candidate)) <= 150) {
+          runtime.candidate = (runtime.candidate * runtime.candidateCount + res.freq) / (runtime.candidateCount + 1);
+          runtime.candidateCount++;
+        } else {
+          runtime.candidate = res.freq;
+          runtime.candidateCount = 1;
+        }
+        /* 연속 3프레임 일치해야만 새 음/줄로 전환 (1~2프레임 배음 튐 무시) */
+        if (runtime.candidateCount >= 3) {
+          var swFreq = runtime.candidate;
+          runtime.anchorFreq = swFreq;
+          runtime.freqHist.length = 0;
+          runtime.freqHist.push(swFreq);
+          runtime.candidate = null; runtime.candidateCount = 0;
+          var detSw = applyDetection(swFreq, false);
+          return { state: 'switched', freq: swFreq, det: detSw, rms: rms, rescue: res.rescue, rescueUp: res.rescueUp, aperiodicity: res.aperiodicity };
+        }
+        return { state: 'candidate', candidate: runtime.candidate, count: runtime.candidateCount, rms: rms };
+      }
+    }
+    runtime.candidate = null; runtime.candidateCount = 0;
+    runtime.freqHist.push(res.freq);
+    if (runtime.freqHist.length > 7) runtime.freqHist.shift();
+    var stable = weightedMedian(runtime.freqHist);
+    runtime.anchorFreq = stable;
+    var det = applyDetection(stable, false);
+    return { state: 'ok', freq: stable, det: det, rms: rms, rescue: res.rescue, rescueUp: res.rescueUp, aperiodicity: res.aperiodicity };
+  }
+
   function analyze() {
     var cfg = analysisConfig();
     if (audio.analyser.fftSize !== cfg.fftSize) {
       audio.analyser.fftSize = cfg.fftSize;
       audio.rawBuf = new Float32Array(cfg.fftSize);
     }
+    applyFilters();
     var raw = audio.rawBuf;
     audio.analyser.getFloatTimeDomainData(raw);
-    var n = raw.length, sum = 0;
-    for (var i = 0; i < n; i++) { var v = raw[i]; sum += v * v; }
-    var rms = Math.sqrt(sum / n);
-    runtime.lastRms = rms;
-    if (rms < gateThreshold()) {
-      runtime.silence++;
-      runtime.freqHist.length = 0;
-      if (runtime.silence >= 5 && runtime.det) clearDetection();
-      return;
-    }
-    runtime.silence = 0;
-    var opts = { minFreq: cfg.minFreq, maxFreq: cfg.maxFreq, threshold: 0.14 };
-    var sr = audio.ctx.sampleRate;
-    var res = cfg.decimate ? yinDetectDecimated(raw, sr, opts) : yinDetect(raw, sr, opts);
-    if (!res) return;
-    /* 최근 프레임 중앙값(median) 스무딩 */
-    var hist = runtime.freqHist;
-    if (hist.length >= 3) {
-      var med0 = median(hist);
-      if (Math.abs(res.freq - med0) / med0 > 0.06) hist.length = 0;
-    }
-    hist.push(res.freq);
-    if (hist.length > 5) hist.shift();
-    applyDetection(median(hist), false);
+    processFrame(raw, audio.ctx.sampleRate, cfg);
   }
 
   function applyDetection(freq, isInject) {
@@ -1172,6 +1417,9 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     runtime.det = null;
     runtime.matched = null;
     runtime.freqHist.length = 0;
+    runtime.anchorFreq = 0;
+    runtime.candidate = null;
+    runtime.candidateCount = 0;
     runtime.chimeLatch = false;
     updateMeterAndStatus();
   }
@@ -1181,14 +1429,16 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
      ===================================================================== */
   function resetDetection() {
     runtime.det = null; runtime.matched = null; runtime.selected = runtime.selected;
-    runtime.freqHist.length = 0; runtime.silence = 0; runtime.chimeLatch = false;
+    resetPipeline();
+    runtime.chimeLatch = false;
   }
 
   function switchInstrument(id) {
     if (!INSTRUMENTS[id] || id === state.instrument) return;
     state.instrument = id;
     runtime.selected = null; runtime.matched = null; runtime.det = null;
-    runtime.freqHist.length = 0; runtime.silence = 0; runtime.chimeLatch = false;
+    resetPipeline();
+    runtime.chimeLatch = false;
     saveState(); render();
   }
   function switchTuning(tuningId) {
@@ -1196,7 +1446,8 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     if (inst.chromatic || !findTuning(state.instrument, tuningId)) return;
     state.tunings[state.instrument] = tuningId;
     runtime.selected = null; runtime.matched = null; runtime.det = null;
-    runtime.freqHist.length = 0; runtime.silence = 0; runtime.chimeLatch = false;
+    resetPipeline();
+    runtime.chimeLatch = false;
     saveState(); render();
   }
   function setCapo(n) {
@@ -1204,7 +1455,9 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     if (!isFinite(n)) return;
     if (n === state.capo) return;
     state.capo = n;
-    runtime.det = null; runtime.matched = null; runtime.freqHist.length = 0; runtime.chimeLatch = false;
+    runtime.det = null; runtime.matched = null;
+    resetPipeline();
+    runtime.chimeLatch = false;
     saveState(); render();
   }
   function setAuto(on) {
@@ -1224,7 +1477,8 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     if (mode === state.octave12) return;
     state.octave12 = mode;
     runtime.selected = null; runtime.matched = null; runtime.det = null;
-    runtime.freqHist.length = 0; runtime.chimeLatch = false;
+    resetPipeline();
+    runtime.chimeLatch = false;
     saveState(); render();
   }
   function setHeadstock(mode) {
@@ -1232,7 +1486,8 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     if (mode === state.headstock) return;
     state.headstock = mode;
     runtime.selected = null; runtime.matched = null; runtime.det = null;
-    runtime.freqHist.length = 0; runtime.silence = 0; runtime.chimeLatch = false;
+    resetPipeline();
+    runtime.chimeLatch = false;
     saveState(); render();
   }
   function setA4(v) {
@@ -1274,7 +1529,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     if (index < 0 || index >= targets.length) return;
     if (state.auto) { state.auto = false; runtime.matched = null; }
     runtime.selected = index;
-    runtime.det = null; runtime.freqHist.length = 0; runtime.chimeLatch = false; runtime.silence = 0;
+    runtime.det = null; resetPipeline(); runtime.chimeLatch = false;
     saveState(); render();
     playTone(targets[index].freq);
   }
@@ -1663,6 +1918,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     var svg = $('hsSvg');
     if (inst.chromatic) { svg.innerHTML = buildWheel(); svg.classList.add('mode-wheel'); }
     else { svg.innerHTML = buildHeadstock(); svg.classList.remove('mode-wheel'); }
+    applyFilters();
     updateMeterAndStatus();
     updateMicChip();
   }
@@ -1878,19 +2134,37 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
      디버그 · 공개 API (검증/미리보기용)
      ===================================================================== */
   function audioState() { return audio.ctx ? audio.ctx.state : 'none'; }
+  function filterInfo() {
+    function fi(node) {
+      if (!node) return null;
+      return { type: node.type, freq: Math.round(node.frequency.value * 100) / 100, Q: Math.round(node.Q.value * 1000) / 1000 };
+    }
+    var cuts = filterCutoffs();
+    return {
+      chain: audio.chain || '',
+      connected: !!(audio.source && audio.highpass && audio.lowpass && audio.analyser),
+      highpass: fi(audio.highpass),
+      lowpass: fi(audio.lowpass),
+      expected: { highpass: cuts.highpass, lowpass: cuts.lowpass }
+    };
+  }
   function micInfo() {
+    var openG = gateThreshold();
     return {
       fftSize: audio.analyser ? audio.analyser.fftSize : 0,
       sampleRate: audio.ctx ? audio.ctx.sampleRate : 0,
       hasStream: !!audio.stream,
       rms: runtime.lastRms || 0,
-      gate: gateThreshold(),
-      config: analysisConfig()
+      gate: openG,
+      holdGate: openG * 0.45,
+      activeGate: runtime.det ? openG * 0.45 : openG,
+      config: analysisConfig(),
+      filters: filterInfo()
     };
   }
 
   window.Tuner = {
-    version: '1.0.0',
+    version: '2.0.0',
     instruments: INSTRUMENTS,
     order: INSTRUMENT_ORDER,
     getState: function () { return JSON.parse(JSON.stringify(state)); },
@@ -1917,7 +2191,20 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       injectFreq: function (freq) { return applyDetection(+freq, true); },
       clearSignal: function () { clearDetection(); },
       playTone: function (freq) { playTone(+freq); },
-      resetChime: function () { runtime.chimeCount = 0; runtime.chimeLatch = false; runtime.lastChime = 0; }
+      resetChime: function () { runtime.chimeCount = 0; runtime.chimeLatch = false; runtime.lastChime = 0; },
+      feedFrame: function (buf, sr) {
+        var cfg = analysisConfig();
+        return processFrame(buf, sr || (audio.ctx ? audio.ctx.sampleRate : 44100), cfg);
+      },
+      resetPipeline: function () { resetPipeline(); },
+      filterCutoffs: filterCutoffs,
+      getTracking: function () {
+        return {
+          hist: runtime.freqHist.slice(), anchorFreq: runtime.anchorFreq,
+          candidate: runtime.candidate, candidateCount: runtime.candidateCount,
+          attackMask: runtime.attackMask, prevRms: runtime.prevRms, silence: runtime.silence
+        };
+      }
     }
   };
 

@@ -1136,6 +1136,75 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     for (var j = 0; j < events.length; j++) document.addEventListener(events[j], onGesture, true);
   }
 
+  /* =====================================================================
+     화면 꺼짐 방지 (Screen Wake Lock API)
+     앱이 화면에 보이는 동안 항상 유지: 로드 즉시 + 첫 제스처 재시도 +
+     visibilitychange(visible) 복귀 시 자동 재획득. 미지원/거부는 조용히 무시.
+     ===================================================================== */
+  var wakeLock = { sentinel: null, requesting: false };
+
+  function wakeLockSupported() {
+    return ('wakeLock' in navigator) && !!navigator.wakeLock && typeof navigator.wakeLock.request === 'function';
+  }
+
+  function releaseWakeLock() {
+    var s = wakeLock.sentinel;
+    wakeLock.sentinel = null;
+    if (!s) return;
+    try {
+      var pr = typeof s.release === 'function' ? s.release() : null;
+      if (pr && typeof pr.catch === 'function') pr.catch(function () { /* 무시 */ });
+    } catch (e) { /* 무시 */ }
+  }
+
+  function acquireWakeLock() {
+    if (document.visibilityState !== 'visible') return; /* 화면에 보일 때만 유지 */
+    if (wakeLock.sentinel || wakeLock.requesting) return;
+    if (!wakeLockSupported()) return;
+    wakeLock.requesting = true;
+    var req;
+    try {
+      req = navigator.wakeLock.request('screen');
+    } catch (e) {
+      wakeLock.requesting = false; /* 동기 오류도 조용히 무시 */
+      return;
+    }
+    if (!req || typeof req.then !== 'function') { wakeLock.requesting = false; return; }
+    Promise.resolve(req).then(function (sentinel) {
+      wakeLock.requesting = false;
+      if (!sentinel) return;
+      if (document.visibilityState !== 'visible') {
+        /* 요청 대기 중 화면이 숨겨졌으면 즉시 반납 */
+        try {
+          var pr = typeof sentinel.release === 'function' ? sentinel.release() : null;
+          if (pr && typeof pr.catch === 'function') pr.catch(function () { /* 무시 */ });
+        } catch (e2) { /* 무시 */ }
+        return;
+      }
+      wakeLock.sentinel = sentinel;
+      if (typeof sentinel.addEventListener === 'function') {
+        sentinel.addEventListener('release', function () {
+          if (wakeLock.sentinel === sentinel) wakeLock.sentinel = null;
+        });
+      }
+    }).catch(function () {
+      wakeLock.requesting = false; /* 거부·실패·미지원 환경은 조용히 무시 — 콘솔 에러 0건 */
+    });
+  }
+
+  function initWakeLock() {
+    acquireWakeLock(); /* 페이지 로드 즉시 시도 */
+    var events = ['pointerdown', 'touchstart', 'keydown'];
+    function retryWakeLock() {
+      if (!wakeLock.sentinel && !wakeLock.requesting) acquireWakeLock();
+    }
+    for (var i = 0; i < events.length; i++) document.addEventListener(events[i], retryWakeLock, true);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') acquireWakeLock(); /* visible 복귀 시 자동 재획득 */
+      else releaseWakeLock();
+    });
+  }
+
   /* 앱 실행 시 권한이 이미 'granted'면 터치 없이 자동으로 마이크 시작.
      'prompt'·query 미지원(iOS Safari 등)은 기존 대기 상태 유지, 'denied'는 거부 안내 배너만 표시 */
   function autoStartMicIfGranted() {
@@ -2163,6 +2232,10 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     };
   }
 
+  function wakeLockInfo() {
+    return { supported: wakeLockSupported(), held: !!wakeLock.sentinel, requesting: wakeLock.requesting };
+  }
+
   window.Tuner = {
     version: '2.0.0',
     instruments: INSTRUMENTS,
@@ -2175,7 +2248,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
         mic: runtime.mic, manualMicOff: runtime.manualMicOff, selected: runtime.selected, matched: runtime.matched,
         det: runtime.det ? JSON.parse(JSON.stringify(runtime.det)) : null,
         audioState: audioState(), lastTone: runtime.lastTone, chimeCount: runtime.chimeCount,
-        micInfo: micInfo()
+        micInfo: micInfo(), wakeLock: wakeLockInfo()
       };
     },
     noteName: noteName, midiToFreq: midiToFreq, freqToMidi: freqToMidi,
@@ -2280,6 +2353,9 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     render();
     syncSettingsUI();
     window.__ready = true;
+
+    /* 화면 꺼짐 방지 — 로드 즉시 획득 시도, 보이는 동안 항상 유지 */
+    initWakeLock();
 
     /* 첫 제스처 1회에 잠긴 AudioContext 재개 + 앱으로 돌아올 때 재개/재연결 */
     armGestureResume();

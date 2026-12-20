@@ -1240,9 +1240,43 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     return d;
   }
 
-  /* 6인라인(스트랫 · 텔레 스타일) 헤드스톡 실루엣 — 왼쪽에 페그 6개 일렬 */
+  /* 6인라인(스트랫) 헤드스톡 — 실제 Fender Stratocaster 사진 실루엣을 360×460 뷰박스로 실측
+     · 너트 중심 x=180 · 너트 윗선 y≈345 · 너트 폭 84(138~222)
+     · 왼쪽 사선 가장자리와 평행한 페그 열: 위-오른쪽 E4(211.9,54.6) → 아래-왼쪽 E2(142.8,261.3), 등간격
+     · 페그 열·샤프트 기울기 INLINE_TILT = 18.5°(사진 실측, 세로 기준) · 샤프트·버튼은 왼쪽 사선 가장자리에 수직(위-왼쪽)
+     · B3·E4 두 줄 위에 작은 크롬 스트링 트리 1개 */
+  var WOOD_INLINE_STOPS = '<stop offset="0" stop-color="#F2C65F"/><stop offset="0.4" stop-color="#E0A93E"/><stop offset="0.78" stop-color="#CE9330"/><stop offset="1" stop-color="#B47722"/>';
+  var INLINE_TILT = 18.5;
+  var INLINE_POST_TOP = [211.9, 54.6];   /* E4 — 위-오른쪽 */
+  var INLINE_POST_BOT = [142.8, 261.3];  /* E2 — 아래-왼쪽 */
+  var INLINE_TREE = [205.6, 201.3];      /* 스트링 트리 중심 (y는 B3·E4 줄 중하단) */
+  function inlinePosts() {
+    var out = [];
+    for (var i = 0; i < 6; i++) {
+      var t = i / 5;
+      out.push({
+        x: INLINE_POST_TOP[0] + (INLINE_POST_BOT[0] - INLINE_POST_TOP[0]) * t,
+        y: INLINE_POST_TOP[1] + (INLINE_POST_BOT[1] - INLINE_POST_TOP[1]) * t
+      });
+    }
+    return out; /* [0]=E4(위) … [5]=E2(아래) */
+  }
   function buildInlineWoodPath() {
-    return 'M 140 346 C 128 336 112 322 104 298 C 94 262 94 220 100 176 C 102 148 105 120 118 94 C 132 66 160 54 188 58 C 218 62 236 84 241 116 C 247 160 243 214 234 264 C 228 300 222 326 222 346 Z';
+    return 'M 139 345 C 138.8 343.8, 138 340.2, 137.6 338 C 137.2 335.8, 137.1 333.9, 136.5 331.5 C 135.9 329.1, 135.2 326.2, 134 323.3 C 132.8 320.4, 131.3 317, 129.5 314 C 127.7 311, 125.2 307.8, 123 305.3 C 120.8 302.9, 118.2 301.3, 116.5 299.3 C 114.8 297.3, 113.6 295.3, 112.8 293.5 C 112 291.7, 111.7 290.3, 111.6 288.5 C 111.5 286.7, 112 284.8, 112.4 282.8 C 112.9 280.9, 113.8 278.4, 114.3 276.8 C 114.8 275.2, 114.1 277, 115.3 273.2 L 186.6 65.5 C 188.6 60, 190.6 54.7, 192 51.5 C 193.4 48.3, 194.2 48.3, 195.1 46.4 C 196 44.5, 196.7 42.1, 197.6 40 C 198.5 37.9, 199.5 35.7, 200.6 33.6 C 201.7 31.5, 202.8 29, 203.9 27.2 C 205.1 25.4, 206.1 24.4, 207.5 23 C 208.9 21.6, 210.8 19.9, 212.3 18.8 C 213.8 17.8, 214.8 17.4, 216.6 16.7 C 218.4 16, 220.5 15.1, 223.1 14.6 C 225.7 14.1, 229.2 13.7, 232 13.6 C 234.8 13.5, 237.7 13.8, 240 14 C 242.3 14.2, 243.8 14.5, 246.1 15 C 248.4 15.5, 251 16.1, 253.6 17.2 C 256.2 18.3, 259.3 20.2, 261.5 21.6 C 263.7 23.1, 265.3 24.4, 266.8 25.9 C 268.3 27.3, 269.4 28.9, 270.5 30.3 C 271.6 31.8, 272.7 33.2, 273.7 34.6 C 274.7 36, 275.6 37.5, 276.3 38.9 C 277 40.3, 277.6 41.7, 278.1 43.2 C 278.6 44.7, 279 46.2, 279.3 48 C 279.6 49.8, 280 52.5, 280.1 54 C 280.2 55.5, 280.1 56, 280 57 C 279.9 58, 279.5 58.8, 279.2 60.3 C 278.9 61.8, 278.7 63.9, 278.4 66 C 278.1 68.2, 277.9 71.3, 277.2 73.2 C 276.5 75.1, 275.3 76, 274.4 77.4 C 273.5 78.8, 273 80.3, 272 81.6 C 271 82.9, 269.6 83.6, 268.5 85 C 267.4 86.4, 266.6 88.5, 265.2 90.1 C 263.8 91.6, 262.1 92.9, 260.3 94.3 C 258.5 95.7, 256.2 97.3, 254.3 98.5 C 252.4 99.7, 250.6 100.5, 249 101.6 C 247.4 102.6, 245.8 103.5, 244.9 104.8 C 244 106, 244 108, 243.8 109.1 C 243.6 110.2, 243.4 109.1, 243.5 111.2 C 243.6 113.3, 244 119, 244.4 121.9 C 244.8 124.8, 245.2 125.9, 245.7 128.4 C 246.1 130.9, 246.6 134.2, 247.1 137 C 247.6 139.8, 248.3 142.7, 248.9 145.5 C 249.5 148.3, 250.2 151.2, 250.9 154.1 C 251.6 157, 252.2 159.5, 253 162.7 C 253.8 165.9, 255 170.3, 255.8 173.5 C 256.6 176.7, 257.1 178.8, 257.8 182 C 258.6 185.2, 259.5 189.3, 260.3 192.8 C 261.1 196.3, 261.9 200.1, 262.5 203 C 263.1 205.9, 263.6 207.4, 264.1 210 C 264.6 212.6, 265.2 216, 265.6 218.5 C 266 221, 266.2 222.5, 266.6 225 C 267 227.5, 267.5 231.3, 267.8 233.5 C 268.1 235.7, 268.2 236.4, 268.3 238 C 268.4 239.6, 268.3 241.6, 268.2 243 C 268.1 244.4, 268.1 245.5, 267.6 246.4 C 267.1 247.3, 266.2 247.8, 265.2 248.5 C 264.2 249.2, 262.7 249.9, 261.4 250.6 C 260.1 251.3, 258.7 252, 257.6 252.7 C 256.5 253.4, 255.8 254.1, 254.7 254.8 C 253.6 255.5, 252.5 255.9, 251.2 256.9 C 249.9 257.8, 248.2 259.4, 247 260.5 C 245.8 261.6, 245 262.4, 244.1 263.2 C 243.2 264, 242.5 264.2, 241.7 265.3 C 240.8 266.4, 239.9 268.1, 239 269.5 C 238.1 270.9, 236.9 272.7, 236.2 273.8 C 235.5 274.9, 235.3 274.8, 234.6 275.9 C 233.9 277, 232.9 278.8, 232.1 280.2 C 231.3 281.6, 230.5 282.6, 229.7 284.4 C 228.9 286.2, 227.9 289, 227.2 290.8 C 226.4 292.6, 225.7 293.6, 225.2 295 C 224.7 296.4, 224.7 297.9, 224.4 299.3 C 224.1 300.7, 223.6 302.2, 223.3 303.6 C 223 305.1, 222.9 306.2, 222.8 308 C 222.7 309.8, 222.9 312.6, 222.8 314.3 C 222.8 316.1, 222.5 317.1, 222.5 318.5 C 222.5 319.9, 222.8 321.7, 222.7 322.8 C 222.5 323.9, 222 323.9, 221.6 325 C 221.2 326.1, 220.5 327.9, 220.2 329.2 C 219.9 330.5, 220 331.5, 220 333 C 220 334.5, 220.3 336.5, 220.4 338 C 220.5 339.5, 220.4 340.8, 220.5 342 C 220.6 343.2, 220.8 344.5, 220.9 345 Z';
+  }
+
+  /* 6인라인 메이플 세로 나뭇결 — 실루엣 안쪽(x 112~282)에만 */
+  function inlineGrainLines() {
+    var out = '';
+    var xs = [0.05, 0.11, 0.17, 0.23, 0.29, 0.34, 0.40, 0.45, 0.51, 0.57, 0.62, 0.68, 0.73, 0.79, 0.85, 0.91, 0.96];
+    for (var i = 0; i < xs.length; i++) {
+      var x = 112 + xs[i] * 170;
+      var w = 0.8 + ((i * 5) % 4) * 0.4;
+      var op = 0.10 + ((i * 3) % 4) * 0.035;
+      var col = i % 3 === 0 ? '#8A5714' : (i % 3 === 1 ? '#FFE08A' : '#9A6418');
+      out += '<path d="M ' + x.toFixed(1) + ' 10 C ' + (x + 5).toFixed(1) + ' 95, ' + (x - 5).toFixed(1) + ' 205, ' + (x + 3).toFixed(1) + ' 348" stroke="' + col + '" stroke-width="' + w.toFixed(1) + '" opacity="' + op.toFixed(2) + '" fill="none"/>';
+    }
+    return out;
   }
 
   function buildWoodPath(f) {
@@ -1297,7 +1331,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     var s = '';
 
     s += '<defs>';
-    s += '<linearGradient id="woodGrad" x1="0" y1="0" x2="0" y2="1">' + (WOOD_STOPS[family] || WOOD_STOPS.guitar) + '</linearGradient>';
+    s += '<linearGradient id="woodGrad" x1="0" y1="0" x2="0" y2="1">' + (inline ? WOOD_INLINE_STOPS : (WOOD_STOPS[family] || WOOD_STOPS.guitar)) + '</linearGradient>';
     s += '<radialGradient id="woodLight" cx="0.38" cy="0.24" r="0.8"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.17"/><stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.03"/><stop offset="1" stop-color="#000000" stop-opacity="0.26"/></radialGradient>';
     s += '<linearGradient id="keyGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F5F7F9"/><stop offset="0.42" stop-color="#C2C8CE"/><stop offset="0.72" stop-color="#7E858D"/><stop offset="1" stop-color="#4D535A"/></linearGradient>';
     s += '<linearGradient id="shaftGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#D8DDE2"/><stop offset="1" stop-color="#6B7279"/></linearGradient>';
@@ -1313,7 +1347,8 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     for (var a = 0; a < nL; a++) rowOf[left[a]] = { side: 'L', btnSide: inline ? 'R' : 'L', y: rowsL[nL - 1 - a] };
     for (var b = 0; b < nR; b++) rowOf[right[b]] = { side: 'R', btnSide: inline ? 'L' : 'R', y: rowsR[nR - 1 - b] };
 
-    /* 페그(포스트) 목록: 현 수와 정확히 일치 */
+    /* 페그(포스트) 목록: 현 수와 정확히 일치 — 6인라인은 왼쪽 사선과 평행한 기울어진 일직선 위 등간격 */
+    var inlPosts = inline ? inlinePosts() : [];
     var pegs = [];
     function addSide(side, list, rows, n) {
       for (var k = 0; k < n; k++) {
@@ -1323,6 +1358,9 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
         if (pairs) {
           pegs.push({ course: course, member: 0, side: side, rowY: y, pegY: y - pairDy, x: px, y: y - pairDy });
           pegs.push({ course: course, member: 1, side: side, rowY: y, pegY: y + pairDy, x: px, y: y + pairDy });
+        } else if (inline) {
+          var ip = inlPosts[n - 1 - k]; /* k=0(E2) → inlPosts[5], k=5(E4) → inlPosts[0] */
+          pegs.push({ course: course, member: 0, side: side, rowY: y, pegY: ip.y, x: ip.x, y: ip.y });
         } else {
           pegs.push({ course: course, member: 0, side: side, rowY: y, pegY: y, x: px, y: y });
         }
@@ -1340,7 +1378,19 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       var kx = pk.side === 'L' ? kxL : kxR;
       var edge = pk.side === 'L' ? edgeL : edgeR;
       var rx = pairs ? f.keyW - 3 : f.keyW, ry = pairs ? f.keyH - 5 : f.keyH;
-      if (inline) { kx = 80; edge = 132; rx = 12.5; ry = 15.5; }
+      if (inline) {
+        /* 샤프트·버튼을 왼쪽 사선 가장자리에 수직(위-왼쪽 18.5°)으로 회전 */
+        var kTr = 'translate(' + pk.x.toFixed(2) + ' ' + pk.y.toFixed(2) + ') rotate(' + INLINE_TILT + ')';
+        s += '<g class="peg-shaft" data-course="' + pk.course + '" transform="' + kTr + '">';
+        s += '<rect x="-30" y="-4.2" width="32" height="8.4" rx="3.6" fill="url(#shaftGrad)"/>';
+        s += '</g>';
+        s += '<g class="peg-key" data-course="' + pk.course + '" transform="' + kTr + '">';
+        s += '<ellipse cx="-38.5" cy="0" rx="12.4" ry="13.6" fill="url(#keyGrad)" stroke="#3E444B" stroke-width="1.2"/>';
+        s += '<ellipse cx="-42" cy="-4.8" rx="5" ry="3.6" fill="rgba(255,255,255,0.5)"/>';
+        s += '<ellipse cx="-35" cy="5" rx="4.6" ry="2.8" fill="rgba(40,46,52,0.32)"/>';
+        s += '</g>';
+        continue;
+      }
       var x0 = Math.min(kx, edge), wsh = Math.abs(edge - kx);
       s += '<g class="peg-key">';
       s += '<rect x="' + x0.toFixed(1) + '" y="' + (pk.pegY - 4).toFixed(1) + '" width="' + wsh.toFixed(1) + '" height="8" rx="3" fill="url(#shaftGrad)"/>';
@@ -1349,10 +1399,18 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       s += '</g>';
     }
 
-    /* 2) 우드 보디 */
+    /* 2) 우드 보디 — 6인라인은 빈티지 메이플(앰버 옐로우~허니 오크) + 세로 나뭇결, 테두리도 메이플 톤 */
     s += '<path d="' + wood + '" fill="#0A0807" stroke="#0A0807" stroke-width="6" stroke-linejoin="round"/>';
-    s += '<path d="' + wood + '" fill="url(#woodGrad)" stroke="url(#bindGrad)" stroke-width="2.6" stroke-linejoin="round"/>';
-    s += '<g clip-path="url(#woodClip)">' + grainLines(f) + '<path d="' + wood + '" fill="url(#woodLight)"/></g>';
+    if (inline) {
+      s += '<path d="' + wood + '" fill="url(#woodGrad)" stroke="#E9BE6A" stroke-width="2" stroke-linejoin="round"/>';
+      s += '<g clip-path="url(#woodClip)">' + inlineGrainLines();
+      s += '<rect x="130" y="322" width="100" height="23" fill="#6E4424" opacity="0.78"/>';
+      s += '<path d="M 148 322 L 150 345 M 165 322 L 163 345 M 181 322 L 182 345 M 198 322 L 197 345 M 212 322 L 211 345" stroke="#3A200F" stroke-width="1.2" opacity="0.45" fill="none"/>';
+      s += '<path d="' + wood + '" fill="url(#woodLight)"/></g>';
+    } else {
+      s += '<path d="' + wood + '" fill="url(#woodGrad)" stroke="url(#bindGrad)" stroke-width="2.6" stroke-linejoin="round"/>';
+      s += '<g clip-path="url(#woodClip)">' + grainLines(f) + '<path d="' + wood + '" fill="url(#woodLight)"/></g>';
+    }
 
     /* 3) 클래식 슬롯 */
     if (family === 'classical') {
@@ -1364,8 +1422,8 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       s += '<line x1="231" y1="107" x2="231" y2="301" stroke="#0B0806" stroke-width="2" opacity="0.7"/>';
     }
 
-    /* 4) 트러스 로드 커버 */
-    if (family !== 'uke') {
+    /* 4) 트러스 로드 커버 (6인라인 스트랫은 사진처럼 목판 그대로 — 로고/텍스트 없음) */
+    if (family !== 'uke' && !inline) {
       s += '<g class="truss">';
       s += '<path d="M 173 346 L 173 312 C 173 302 176 295 180 289 C 184 295 187 302 187 312 L 187 346 Z" fill="#141518" stroke="#000000" stroke-width="0.8"/>';
       s += '<circle cx="180" cy="299" r="2.1" fill="#C9CED4"/><circle cx="180" cy="337" r="2.1" fill="#C9CED4"/>';
@@ -1398,8 +1456,26 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
         var nx = nxc + (pairs ? (mem === 0 ? -1.7 : 1.7) : 0);
         var nx2 = cx + (nx - cx) * 1.14;
         var sw = stringWidth(family, c1, m) * (pairs ? (mem === 0 ? 1 : 0.78) : 1);
-        s += '<path class="string-line" data-course="' + c1 + '" data-member="' + mem + '" data-side="' + (peg.side === 'L' ? 'left' : 'right') + '" d="M ' + peg.x + ' ' + peg.y + ' L ' + nx.toFixed(1) + ' 351 L ' + nx2.toFixed(1) + ' 460" stroke-width="' + sw.toFixed(2) + '"/>';
+        if (inline) {
+          /* 너트에서 포스트로 거의 수직으로 올라가 포스트 오른쪽 면에 감김(감김 호는 포스트 위에 그림) */
+          var rw = 6.2;
+          var ax = peg.x + rw * 0.814, ay = peg.y + rw * 0.581;     /* 포스트 오른쪽-아래(35.5°) */
+          s += '<path class="string-line" data-course="' + c1 + '" data-member="' + mem + '" data-side="' + (peg.side === 'L' ? 'left' : 'right') + '" d="M ' + ax.toFixed(1) + ' ' + ay.toFixed(1) + ' L ' + nx.toFixed(1) + ' 351 L ' + nx2.toFixed(1) + ' 460" stroke-width="' + sw.toFixed(2) + '"/>';
+        } else {
+          s += '<path class="string-line" data-course="' + c1 + '" data-member="' + mem + '" data-side="' + (peg.side === 'L' ? 'left' : 'right') + '" d="M ' + peg.x + ' ' + peg.y + ' L ' + nx.toFixed(1) + ' 351 L ' + nx2.toFixed(1) + ' 460" stroke-width="' + sw.toFixed(2) + '"/>';
+        }
       }
+    }
+
+    /* 7b) 스트링 트리 (6인라인 전용) — B3·E4 두 줄을 눌러주는 작은 크롬 바 */
+    if (inline) {
+      var tx = INLINE_TREE[0], ty = INLINE_TREE[1];
+      s += '<g class="string-tree">';
+      s += '<rect x="' + (tx - 10.3).toFixed(1) + '" y="' + (ty - 5.1).toFixed(1) + '" width="20.6" height="10.2" rx="3.4" fill="url(#keyGrad)" stroke="#3E444B" stroke-width="1"/>';
+      s += '<rect x="' + (tx - 8).toFixed(1) + '" y="' + (ty - 3.5).toFixed(1) + '" width="16" height="2.2" rx="1.1" fill="rgba(255,255,255,0.55)"/>';
+      s += '<circle cx="' + tx + '" cy="' + ty + '" r="3.9" fill="url(#postGrad)" stroke="#565D64" stroke-width="0.7"/>';
+      s += '<path d="M ' + (tx - 2.4).toFixed(1) + ' ' + ty + ' L ' + (tx + 2.4).toFixed(1) + ' ' + ty + ' M ' + tx + ' ' + (ty - 2.4).toFixed(1) + ' L ' + tx + ' ' + (ty + 2.4).toFixed(1) + '" stroke="#4A5158" stroke-width="1.1" stroke-linecap="round"/>';
+      s += '</g>';
     }
 
     /* 8) 카포 바 */
@@ -1415,6 +1491,17 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       if (family === 'classical') {
         s += '<ellipse class="peg" data-course="' + pg.course + '" data-member="' + pg.member + '" cx="' + pg.x + '" cy="' + pg.y + '" rx="13" ry="6.6" fill="url(#postGrad)" stroke="#565D64" stroke-width="0.8"/>';
         s += '<line x1="' + (pg.x - 13) + '" y1="' + pg.y + '" x2="' + (pg.x + 13) + '" y2="' + pg.y + '" stroke="#3B4148" stroke-width="1.2"/>';
+      } else if (inline) {
+        /* 6인라인 포스트 — 크롬 와셔 + 가운데 홈(포스트 축) + 현 감김 호 */
+        var rw2 = 6.2;
+        var wax = pg.x + rw2 * 0.814, way = pg.y + rw2 * 0.581;
+        var wbx = pg.x - rw2 * 0.771, wby = pg.y + rw2 * 0.636;
+        s += '<g class="pegwrap"><circle class="peg" data-course="' + pg.course + '" data-member="' + pg.member + '" cx="' + pg.x + '" cy="' + pg.y + '" r="8.3" fill="url(#postGrad)" stroke="#565D64" stroke-width="0.8"/>' +
+             '<circle cx="' + pg.x + '" cy="' + pg.y + '" r="5.6" fill="none" stroke="#8A9199" stroke-width="0.9" opacity="0.8"/>' +
+             '<circle cx="' + pg.x + '" cy="' + pg.y + '" r="4.1" fill="#3B4148"/>' +
+             '<path d="M ' + (pg.x - 3.5).toFixed(1) + ' ' + (pg.y + 2.4).toFixed(1) + ' L ' + (pg.x + 3.5).toFixed(1) + ' ' + (pg.y - 2.4).toFixed(1) + '" stroke="#D8DDE2" stroke-width="1.7" stroke-linecap="round"/>' +
+             '<path d="M ' + wax.toFixed(1) + ' ' + way.toFixed(1) + ' A ' + rw2 + ' ' + rw2 + ' 0 1 0 ' + wbx.toFixed(1) + ' ' + wby.toFixed(1) + '" fill="none" stroke="#E3E7EB" stroke-width="1.35" stroke-linecap="round" opacity="0.92"/>' +
+             '<circle cx="' + (pg.x - 2.6).toFixed(1) + '" cy="' + (pg.y - 2.6).toFixed(1) + '" r="1.3" fill="rgba(255,255,255,0.6)"/></g>';
       } else {
         s += '<g class="pegwrap"><circle class="peg" data-course="' + pg.course + '" data-member="' + pg.member + '" cx="' + pg.x + '" cy="' + pg.y + '" r="7.4" fill="url(#postGrad)" stroke="#565D64" stroke-width="0.8"/>' +
              '<circle cx="' + pg.x + '" cy="' + pg.y + '" r="3" fill="#3B4148"/><circle cx="' + (pg.x - 2.2) + '" cy="' + (pg.y - 2.2) + '" r="1.2" fill="rgba(255,255,255,0.55)"/></g>';

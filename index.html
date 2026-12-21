@@ -744,6 +744,18 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     var aHi = goertzelAmp(x, sampleRate, freq + bw);
     return amp > aLo && amp > aHi;
   }
+  /* 미싱 펀더멘털(기본음 거의/완전 소실) 검증 — 후보 f0의 기본음 피크가 없어도
+     2f0 · 3f0가 모두 뚜렷한 국소 피크면 f0를 진짜 기본음으로 인정한다.
+     · 일렉기타 생줄 6번줄 E2(82.41Hz): 핸드폰 마이크 저역 롤오프로 기본음이 사라져도
+       2배음 164.8Hz · 3배음 247.2Hz가 함께 남는다
+     · E3(164.8Hz)은 2f=329.6만 있고 3f=247.2가 없어 E2로 내려가지 않음
+     · B3(246.9Hz)은 3f만 있고 2f=164.8이 없고, E4(329.6Hz)는 4f만 있어 E2로 내려가지 않음 */
+  function hasHarmonicSeries(x, sampleRate, f0, floor) {
+    if (!(f0 > 0)) return false;
+    var f2 = f0 * 2, f3 = f0 * 3;
+    if (f3 >= sampleRate * 0.45) return false;
+    return hasFundamentalPeak(x, sampleRate, f2, floor) && hasFundamentalPeak(x, sampleRate, f3, floor);
+  }
 
   function yinDetect(input, sampleRate, opts) {
     opts = opts || {};
@@ -843,7 +855,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       if (!periodic || cK > maxAp) continue;
       var fK = sampleRate / bestK;
       if (fK < minFreq * 0.97) continue;
-      if (!hasFundamentalPeak(x, sampleRate, fK, ampFloor)) continue;
+      if (!hasFundamentalPeak(x, sampleRate, fK, ampFloor) && !hasHarmonicSeries(x, sampleRate, fK, ampFloor)) continue;
       downCands.push({ tau: bestK, k: k });
     }
     if (downCands.length) {
@@ -853,9 +865,18 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     }
 
     /* 4b) 선택된 주기의 기본음 에너지가 실제로 없으면(저음 험 등으로 2T·3T가 최소가 된 경우)
-           옥타브/12도 위 후보(tau/2, tau/3) 근방의 cmnd 지역 최솟값 중 주기성·에너지가 있는 쪽으로 보정 */
+           옥타브/12도 위 후보(tau/2, tau/3) 근방의 cmnd 지역 최솟값 중 주기성·에너지가 있는 쪽으로 보정.
+           단, 기본음이 사라진 미싱 펀더멘털이면 2f·3f 배음열(2배음+3배음 동시 존재)로 확인해
+           그 주기를 그대로 기본음으로 유지한다. */
+    var missingFund = false;
     for (var upPass = 0; upPass < 3; upPass++) {
-      if (hasFundamentalPeak(x, sampleRate, sampleRate / tauEst, ampFloor)) { fundVerified = true; break; }
+      var fCur = sampleRate / tauEst;
+      if (hasFundamentalPeak(x, sampleRate, fCur, ampFloor)) { fundVerified = true; break; }
+      if (hasHarmonicSeries(x, sampleRate, fCur, ampFloor)) {
+        missingFund = true;
+        fundVerified = true;
+        break;
+      }
       var improved = false;
       for (var ku = 2; ku <= 3; ku++) {
         var upCenter = Math.round(tauEst / ku);
@@ -887,13 +908,13 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       }
     }
 
-    /* 6) 비주기성 · 범위 · 기본음 에너지 최종 검증 */
+    /* 6) 비주기성 · 범위 · 기본음 에너지 최종 검증 (기본음 소실 시 2f·3f 배음열로 대체 검증) */
     var ap = cmnd[tauEst];
     if (ap > maxAp) return null;
     var freq = sampleRate / betterTau;
     if (freq < minFreq * 0.97 || freq > maxFreq * 1.03) return null;
-    if (!fundVerified && !hasFundamentalPeak(x, sampleRate, freq, ampFloor)) return null;
-    return { freq: freq, tau: betterTau, aperiodicity: ap, globalMin: usedGlobal, relaxed: usedRelaxed, rescue: rescue, rescueUp: rescueUp };
+    if (!fundVerified && !hasFundamentalPeak(x, sampleRate, freq, ampFloor) && !hasHarmonicSeries(x, sampleRate, freq, ampFloor)) return null;
+    return { freq: freq, tau: betterTau, aperiodicity: ap, globalMin: usedGlobal, relaxed: usedRelaxed, rescue: rescue, rescueUp: rescueUp, missingFund: missingFund };
   }
 
   /* 2배 데시메이션(저음용) → 2차 정밀화: 전체 샘플레이트에서 좁은 tau 범위 재탐색 */
@@ -1037,8 +1058,10 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
      마이크 · 분석 루프
      ===================================================================== */
   function gateThreshold() {
-    /* v2: sensitivity 0..100 → 오픈 게이트 RMS 0.009(둔감) .. 0.0004(민감), 50 ≈ 0.0019 */
-    return 0.0004 * Math.pow(22.5, (100 - state.sensitivity) / 100);
+    /* v2.1: sensitivity 0..100 → 오픈 게이트 RMS 0.0045(둔감) .. 0.0002(민감), 50 ≈ 0.00095
+       일렉기타 생줄 6번줄 E2처럼 작은 소리(RMS 0.001~0.002)도 첫 감지를 잡도록 기존(0.0019)의 절반으로 낮춤.
+       홀드 게이트는 오픈 게이트×0.45(감도 50 ≈ 0.00043)로 서스테인까지 추적 */
+    return 0.0002 * Math.pow(22.5, (100 - state.sensitivity) / 100);
   }
   function holdGateThreshold() { return gateThreshold() * 0.45; }
 
@@ -2237,7 +2260,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
   }
 
   window.Tuner = {
-    version: '2.0.0',
+    version: '2.1.0',
     instruments: INSTRUMENTS,
     order: INSTRUMENT_ORDER,
     getState: function () { return JSON.parse(JSON.stringify(state)); },

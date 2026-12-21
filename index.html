@@ -608,8 +608,15 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     mic: 'off', manualMicOff: false, selected: null, matched: null, det: null, wrongString: false,
     freqHist: [], silence: 0, chimeLatch: false, lastChime: 0, chimeCount: 0,
     lastTone: null, toneSource: null, lastRms: 0,
-    prevRms: 0, attackMask: 0, anchorFreq: 0, candidate: null, candidateCount: 0
+    prevRms: 0, attackMask: 0, anchorFreq: 0, candidate: null, candidateCount: 0,
+    idleGrace: 0, displayCents: null, displayKey: ''
   };
+  /* v2.2 반응속도 상수 — 첫 락 즉시 표시(고신뢰도 ap), 음 전환 가드는 유지 */
+  var FIRST_LOCK_AP = 0.18;      /* 첫 락 즉시 표시 허용 비주기성(cmnd) 상한 */
+  var TRANSITION_FRAMES = 3;     /* 이미 잡힌 음에서 다른 음으로 튈 때 연속 일치 요구 프레임 */
+  var SILENCE_CLEAR_FRAMES = 14; /* 완전 무음이 이만큼 이어지면 검출 초기화(서스테인 보호) */
+  var FRESH_SILENCE_FRAMES = 3;  /* 이만큼(실효 ~100ms) 무음이면 이전 음은 끝난 것으로 보고 새 음 즉시 락 */
+  var DISPLAY_EMA_ALPHA = 0.6;   /* 안정 구간 cents 표시 미세 스무딩(첫 락·음 변경 시 즉시 스냅) */
   var audio = { ctx: null, stream: null, source: null, highpass: null, lowpass: null, analyser: null, rawBuf: null, raf: 0, lastAnalyze: 0, chain: '' };
 
   /* v2 추적 상태 초기화 (프레임 파이프라인) */
@@ -621,6 +628,9 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     runtime.anchorFreq = 0;
     runtime.candidate = null;
     runtime.candidateCount = 0;
+    runtime.idleGrace = 0;
+    runtime.displayCents = null;
+    runtime.displayKey = '';
   }
 
   function $(id) { return document.getElementById(id); }
@@ -1092,15 +1102,17 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
 
   function analysisConfig() {
     var inst = INSTRUMENTS[state.instrument];
-    if (inst.chromatic) return { fftSize: 8192, decimate: true, minFreq: 27, maxFreq: 1250, interval: 70 };
+    /* v2.2: 분석 주기 70/50ms → 30ms (60Hz rAF에서 실효 33.3ms — 2프레임마다 분석).
+       저음·크로매틱 데시메이션 경로도 동일하게 30ms로 촘촘히 돌려 첫 인식 지연을 줄인다. */
+    if (inst.chromatic) return { fftSize: 8192, decimate: true, minFreq: 27, maxFreq: 1250, interval: 30 };
     var targets = getTargets();
     var lo = Infinity, hi = 0;
     for (var i = 0; i < targets.length; i++) { if (targets[i].freq < lo) lo = targets[i].freq; if (targets[i].freq > hi) hi = targets[i].freq; }
     lo = Math.max(25, lo * Math.pow(2, -4.5 / 12));
     hi = Math.min(1600, hi * Math.pow(2, 4.5 / 12));
-    if (inst.family === 'bass') return { fftSize: 8192, decimate: true, minFreq: lo, maxFreq: hi, interval: 70 };
+    if (inst.family === 'bass') return { fftSize: 8192, decimate: true, minFreq: lo, maxFreq: hi, interval: 30 };
     /* v2: 기타·클래식·우쿨렐레 포함 전 악기 8192 샘플(~170ms@48kHz) 풀레이트 */
-    return { fftSize: 8192, decimate: false, minFreq: lo, maxFreq: hi, interval: 50 };
+    return { fftSize: 8192, decimate: false, minFreq: lo, maxFreq: hi, interval: 30 };
   }
 
   function setMicStatus(status, bannerMsg) {
@@ -1364,9 +1376,10 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     return arr[n - 1].f;
   }
 
-  /* v2 한 프레임 처리 파이프라인:
-     DC 제거 → 적응 게이트(오픈/홀드 하이스테리시스) → 어택 과도기 마스킹 →
-     YIN v2 → 큰 폭 점프(>150¢) 3프레임 락 → 가중 중앙값 스무딩 */
+  /* v2.2 한 프레임 처리 파이프라인:
+     DC 제거 → 적응 게이트(오픈/홀드 하이스테리시스) → 어택 피크 1프레임 마스킹 →
+     YIN v2 → (무음/음 종료 후) 고신뢰도 첫 프레임 즉시 락 · 이미 울리는 음의 큰 폭 점프는 3프레임 가드 →
+     가중 중앙값 스무딩 → 표시 cents EMA(첫 락 스냅) */
   function processFrame(raw, sr, cfg) {
     var n = raw.length, i, mean = 0, v;
     for (i = 0; i < n; i++) mean += raw[i];
@@ -1383,34 +1396,63 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       runtime.silence++;
       runtime.prevRms = rms;
       runtime.candidate = null; runtime.candidateCount = 0;
+      runtime.idleGrace = 0;
       /* 서스테인 보호: 잠깐 작아진 프레임으로는 히스토리를 비우지 않고,
-         완전 무음이 14프레임(약 0.7~1.0초) 이상 이어질 때만 초기화 */
-      if (runtime.silence >= 14) {
+         완전 무음이 14프레임(30ms 간격 약 0.42초) 이상 이어질 때만 초기화 */
+      if (runtime.silence >= SILENCE_CLEAR_FRAMES) {
         if (runtime.det) clearDetection();
         runtime.freqHist.length = 0;
         runtime.anchorFreq = 0;
         runtime.attackMask = 0;
+        runtime.displayCents = null;
+        runtime.displayKey = '';
       }
       return { state: 'silence', rms: rms, silence: runtime.silence, activeGate: activeGate };
     }
+    var priorSilence = runtime.silence;
     runtime.silence = 0;
     var prev = runtime.prevRms || 0;
     runtime.prevRms = rms;
-    /* 피킹 직후 어택 과도기 마스킹 — RMS가 직전 대비 2.2배 초과 & 게이트 2배 초과면
-       이 프레임 + 다음 1프레임(총 2프레임) 주파수 갱신/히스토리를 건너뜀 */
+    /* 피킹 직후 어택 과도기 — RMS가 직전 대비 2.2배 초과 & 게이트 2배 초과.
+       v2.2: 이미 음이 울리는 중이면 이 피크 프레임 1개만 마스킹(실효 ~33ms, 기존 2프레임 67~100ms)하고
+       무음/음이 끝난 뒤의 첫 피킹이면 건너뛰지 않고 이 프레임에서 바로 YIN을 돌려 고신뢰도면 즉시 표시한다. */
+    var attackNow = prev > 0 && rms > prev * 2.2 && rms > openGate * 2;
+    var engaged = (runtime.anchorFreq > 0 || runtime.det) && priorSilence < FRESH_SILENCE_FRAMES;
     if (runtime.attackMask > 0) {
       runtime.attackMask--;
       return { state: 'attack', rms: rms, masked: true };
     }
-    if (prev > 0 && rms > prev * 2.2 && rms > openGate * 2) {
-      runtime.attackMask = 1;
+    if (attackNow) {
       runtime.freqHist.length = 0;
       runtime.candidate = null; runtime.candidateCount = 0;
-      return { state: 'attack', rms: rms, masked: true };
+      if (engaged) {
+        runtime.attackMask = 0;
+        return { state: 'attack', rms: rms, masked: true };
+      }
     }
     var opts = { minFreq: cfg.minFreq, maxFreq: cfg.maxFreq, threshold: 0.20, maxAperiodicity: 0.42 };
     var res = cfg.decimate ? yinDetectDecimated(raw, sr, opts) : yinDetect(raw, sr, opts);
-    if (!res) return { state: 'nodet', rms: rms };
+    if (!res) return { state: attackNow ? 'attack' : 'nodet', rms: rms, masked: attackNow };
+    var highConf = res.aperiodicity <= FIRST_LOCK_AP && !res.globalMin && !res.relaxed;
+    var idleFresh = runtime.anchorFreq === 0 && !runtime.det;
+    var freshLock = false;
+    if (idleFresh) {
+      if (highConf) freshLock = true;               /* 무음/미검출 → 고신뢰도 프레임이면 1프레임 만에 즉시 락 */
+      else if (runtime.idleGrace >= 1) freshLock = true; /* 저신뢰도 프레임이 계속되면 1프레임만 거르고 수용 */
+      else {
+        runtime.idleGrace = 1;
+        return { state: 'attack', rms: rms, masked: true };
+      }
+    } else if (priorSilence >= FRESH_SILENCE_FRAMES && highConf) {
+      freshLock = true; /* 앞 음이 이미 무음 3프레임 이상(실효 ~100ms) → 잡힌 음의 튐이 아니라 새 피킹으로 보고 즉시 전환 */
+    }
+    if (freshLock) {
+      runtime.anchorFreq = 0;
+      runtime.candidate = null; runtime.candidateCount = 0;
+      runtime.freqHist.length = 0;
+      runtime.idleGrace = 0;
+      runtime.attackMask = 0;
+    }
     /* 안정적 다중 프레임 추적 (옥타브 점프 방어 + 줄 락) */
     var anchor = runtime.anchorFreq;
     if (anchor > 0) {
@@ -1423,8 +1465,8 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
           runtime.candidate = res.freq;
           runtime.candidateCount = 1;
         }
-        /* 연속 3프레임 일치해야만 새 음/줄로 전환 (1~2프레임 배음 튐 무시) */
-        if (runtime.candidateCount >= 3) {
+        /* 연속 3프레임 일치해야만 새 음/줄로 전환 (1~2프레임 배음 튐 무시) — 울리는 중 전환 가드 유지 */
+        if (runtime.candidateCount >= TRANSITION_FRAMES) {
           var swFreq = runtime.candidate;
           runtime.anchorFreq = swFreq;
           runtime.freqHist.length = 0;
@@ -1442,7 +1484,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     var stable = weightedMedian(runtime.freqHist);
     runtime.anchorFreq = stable;
     var det = applyDetection(stable, false);
-    return { state: 'ok', freq: stable, det: det, rms: rms, rescue: res.rescue, rescueUp: res.rescueUp, aperiodicity: res.aperiodicity };
+    return { state: 'ok', quick: freshLock, freq: stable, det: det, rms: rms, rescue: res.rescue, rescueUp: res.rescueUp, aperiodicity: res.aperiodicity, highConf: highConf };
   }
 
   function analyze() {
@@ -1501,6 +1543,18 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       };
     }
     runtime.det = det;
+    /* v2.2 표시 cents 미세 스무딩 — 첫 락 · 음/줄 변경 · 큰 폭 변화(>15¢) · inject는 즉시 스냅(보간 0),
+       같은 음의 안정 구간에서만 EMA(α 0.6)로 부드럽게 따라간다. 내부 det.cents가 이 표시값이다. */
+    var rawCents = det.cents;
+    var smKey = det.name + '|' + (det.stringIndex == null ? 'x' : det.stringIndex) + '|' + (det.chromatic ? 'c' : 's') + '|' + (det.wrongString ? 'w' : '');
+    if (isInject || runtime.displayCents == null || smKey !== runtime.displayKey || Math.abs(rawCents - runtime.displayCents) > 15) {
+      runtime.displayCents = rawCents;
+    } else {
+      runtime.displayCents = runtime.displayCents + DISPLAY_EMA_ALPHA * (rawCents - runtime.displayCents);
+    }
+    runtime.displayKey = smKey;
+    det.rawCents = rawCents;
+    det.cents = runtime.displayCents;
     updateMeterAndStatus();
     return det;
   }
@@ -1512,6 +1566,9 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     runtime.anchorFreq = 0;
     runtime.candidate = null;
     runtime.candidateCount = 0;
+    runtime.idleGrace = 0;
+    runtime.displayCents = null;
+    runtime.displayKey = '';
     runtime.chimeLatch = false;
     updateMeterAndStatus();
   }
@@ -2260,7 +2317,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
   }
 
   window.Tuner = {
-    version: '2.1.0',
+    version: '2.2.0',
     instruments: INSTRUMENTS,
     order: INSTRUMENT_ORDER,
     getState: function () { return JSON.parse(JSON.stringify(state)); },
@@ -2298,7 +2355,8 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
         return {
           hist: runtime.freqHist.slice(), anchorFreq: runtime.anchorFreq,
           candidate: runtime.candidate, candidateCount: runtime.candidateCount,
-          attackMask: runtime.attackMask, prevRms: runtime.prevRms, silence: runtime.silence
+          attackMask: runtime.attackMask, prevRms: runtime.prevRms, silence: runtime.silence,
+          idleGrace: runtime.idleGrace, displayCents: runtime.displayCents, displayKey: runtime.displayKey
         };
       }
     }

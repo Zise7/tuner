@@ -10,9 +10,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="튜너">
-<link rel="manifest" href="./manifest.webmanifest">
-<link rel="icon" type="image/svg+xml" href="./tn-icon.svg">
-<link rel="apple-touch-icon" href="./tn-apple-touch-icon.png">
+<link rel="manifest" href="./manifest-v7.webmanifest?v=7">
+<link rel="icon" type="image/svg+xml" href="./tn-icon.svg?v=7">
+<link rel="apple-touch-icon" href="./tn-apple-touch-icon.png?v=7">
 <style>
 :root {
   --bg: #121417;
@@ -2461,7 +2461,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     autoStartMicIfGranted();
 
     if ('serviceWorker' in navigator) {
-      var reg = function () { navigator.serviceWorker.register('./sw.js').catch(function () { /* 오프라인 등록 실패 무시 */ }); };
+      var reg = function () { navigator.serviceWorker.register('./sw.js?v=7', { updateViaCache: 'none' }).catch(function () { /* 오프라인 등록 실패 무시 */ }); };
       if (document.readyState === 'complete') reg(); else window.addEventListener('load', reg);
     }
   }

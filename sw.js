@@ -1,14 +1,15 @@
 /* 튜너 PWA — 오프라인 서비스 워커
-   HTML(문서 이동)은 network-first + 캐시 fallback, 아이콘·매니페스트는 cache-first. */
-var CACHE_NAME = 'tuner-pwa-v6';
+   HTML(문서 이동)·매니페스트(*.webmanifest)는 network-first + 캐시 fallback, 아이콘은 cache-first. */
+var CACHE_NAME = 'tuner-pwa-v7';
 var ASSETS = [
   './',
   './index.html',
-  './manifest.webmanifest',
-  './tn-icon.svg',
-  './tn-icon-192.png',
-  './tn-icon-512.png',
-  './tn-apple-touch-icon.png'
+  './manifest-v7.webmanifest?v=7',
+  './manifest.webmanifest?v=7',
+  './tn-icon.svg?v=7',
+  './tn-icon-192.png?v=7',
+  './tn-icon-512.png?v=7',
+  './tn-apple-touch-icon.png?v=7'
 ];
 
 self.addEventListener('install', function (event) {
@@ -37,25 +38,31 @@ self.addEventListener('fetch', function (event) {
   if (url.origin !== self.location.origin) return;
 
   var isDocument = req.mode === 'navigate' || req.destination === 'document';
-  if (isDocument) {
-    /* HTML: Network-first, 오프라인이면 캐시된 앱 껍데기로 fallback */
+  var isManifest = url.pathname.endsWith('.webmanifest');
+
+  if (isDocument || isManifest) {
+    /* HTML·매니페스트: Network-first — 항상 네트워크에서 최신본을 받아 캐시 갱신, 오프라인일 때만 캐시 fallback */
+    var cacheKey = isManifest
+      ? (url.pathname.indexOf('/manifest-v7.') !== -1 ? './manifest-v7.webmanifest?v=7' : './manifest.webmanifest?v=7')
+      : './index.html';
     event.respondWith(
       fetch(req).then(function (res) {
-        if (res && res.ok) {
-          var copy = res.clone();
-          caches.open(CACHE_NAME).then(function (cache) { cache.put('./index.html', copy); });
-        }
-        return res;
+        if (!(res && res.ok)) return res;
+        var copy = res.clone();
+        return caches.open(CACHE_NAME).then(function (cache) {
+          return cache.put(cacheKey, copy);
+        }).catch(function () {}).then(function () { return res; });
       }).catch(function () {
-        return caches.match('./index.html').then(function (hit) {
-          return hit || caches.match('./');
+        return caches.match(cacheKey, { ignoreSearch: true }).then(function (hit) {
+          if (hit) return hit;
+          return isManifest ? caches.match(cacheKey) : caches.match('./');
         });
       })
     );
     return;
   }
 
-  /* 아이콘 · 매니페스트 등: Cache-first, 없으면 네트워크에서 받아 캐시에 채움 */
+  /* 아이콘 등: Cache-first, 없으면 네트워크에서 받아 캐시에 채움 */
   event.respondWith(
     caches.match(req, { ignoreSearch: true }).then(function (hit) {
       if (hit) return hit;

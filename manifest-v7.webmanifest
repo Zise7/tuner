@@ -1,0 +1,20 @@
+{
+  "name": "튜너 — 기타·베이스·우쿨렐레 튜너",
+  "short_name": "튜너",
+  "description": "휴대폰 전용 오프라인 튜너. 기타 6·7·8·12현, 클래식 기타, 베이스 4·5·6현, 우쿨렐레, 크로매틱 자동 전음. 카포, 정밀 YIN 피치 감지, 기준음 합성 재생.",
+  "lang": "ko",
+  "dir": "ltr",
+  "id": "/tuner/",
+  "start_url": "/tuner/",
+  "scope": "/tuner/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#121417",
+  "theme_color": "#121417",
+  "icons": [
+    { "src": "tn-icon-192.png?v=7", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "tn-icon-512.png?v=7", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "tn-icon-512.png?v=7", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "tn-icon.svg?v=7", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

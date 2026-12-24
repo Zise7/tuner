@@ -1822,7 +1822,8 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     /* 코스별 행 위치 — side=페그(줄) 방향, btnSide=화면의 버튼 열 (6인라인은 왼쪽 페그 / 오른쪽 버튼) */
     var rowOf = {};
     for (var a = 0; a < nL; a++) rowOf[left[a]] = { side: 'L', btnSide: inline ? 'R' : 'L', y: rowsL[nL - 1 - a] };
-    for (var b = 0; b < nR; b++) rowOf[right[b]] = { side: 'R', btnSide: inline ? 'L' : 'R', y: rowsR[nR - 1 - b] };
+    /* 오른쪽 페그 열은 정면에서 위→아래(낮은 음→높은 음): 3+3이면 G3·B3·E4 */
+    for (var b = 0; b < nR; b++) rowOf[right[b]] = { side: 'R', btnSide: inline ? 'L' : 'R', y: rowsR[b] };
 
     /* 페그(포스트) 목록: 현 수와 정확히 일치 — 6인라인은 왼쪽 사선과 평행한 기울어진 일직선 위 등간격 */
     var inlPosts = inline ? inlinePosts() : [];
@@ -1830,7 +1831,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     function addSide(side, list, rows, n) {
       for (var k = 0; k < n; k++) {
         var course = list[k];
-        var y = rows[n - 1 - k];
+        var y = side === 'R' ? rows[k] : rows[n - 1 - k];
         var px = inline ? 132 : (side === 'L' ? f.postL : f.postR);
         if (pairs) {
           pegs.push({ course: course, member: 0, side: side, rowY: y, pegY: y - pairDy, x: px, y: y - pairDy });

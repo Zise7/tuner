@@ -1,6 +1,6 @@
 /* 튜너 PWA — 오프라인 서비스 워커
    HTML(문서 이동)·매니페스트(*.webmanifest)는 network-first + 캐시 fallback, 아이콘은 cache-first. */
-var CACHE_NAME = 'tuner-pwa-v7';
+var CACHE_NAME = 'tuner-pwa-v8';
 var ASSETS = [
   './',
   './index.html',

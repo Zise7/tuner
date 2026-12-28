@@ -475,9 +475,10 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
         <div class="set-block">
           <div class="set-title"><span>정음 허용 오차</span></div>
           <div class="seg full" id="tolSeg" role="group" aria-label="정음 허용 오차">
-            <button type="button" data-tol="2">±2 cents</button>
-            <button type="button" data-tol="3">±3 cents</button>
-            <button type="button" data-tol="5">±5 cents</button>
+            <button type="button" data-tol="3">±3¢</button>
+            <button type="button" data-tol="5">±5¢</button>
+            <button type="button" data-tol="7">±7¢</button>
+            <button type="button" data-tol="10">±10¢</button>
           </div>
         </div>
         <div class="set-block">
@@ -682,9 +683,12 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     if (typeof s.auto === 'boolean') out.auto = s.auto;
     if (s.a4 != null && isFinite(+s.a4)) out.a4 = clamp(Math.round(+s.a4 * 10) / 10, 415, 466);
     if (s.accidental === 'flat' || s.accidental === 'sharp') out.accidental = s.accidental;
-    if (+s.tolerance === 2 || +s.tolerance === 3 || +s.tolerance === 5) out.tolerance = +s.tolerance;
+    /* 정음 허용 오차 선택지 ±3/±5/±7/±10 — 구 ±2가 저장돼 있던 기기는 새 최소값 ±3으로 보정 */
+    var tv = +s.tolerance;
+    if (tv === 2) tv = 3;
+    if (tv === 3 || tv === 5 || tv === 7 || tv === 10) out.tolerance = tv;
     /* v1 기본값(±3)이 저장돼 있던 기기는 새 기본값 ±5로 1회 이전 (이후 직접 고른 ±3은 유지) */
-    if (s.tolV2 !== true && out.tolerance === 3) out.tolerance = 5;
+    if (s.tolV2 !== true && +s.tolerance === 3) out.tolerance = 5;
     out.tolV2 = true;
     if (s.headstock === '3+3' || s.headstock === 'inline') out.headstock = s.headstock;
     if (typeof s.confirmSound === 'boolean') out.confirmSound = s.confirmSound;
@@ -1658,7 +1662,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
   }
   function setTolerance(t) {
     t = +t;
-    if (t !== 2 && t !== 3 && t !== 5) return;
+    if (t !== 3 && t !== 5 && t !== 7 && t !== 10) return;
     state.tolerance = t;
     saveState(); render(); syncSettingsUI();
   }
@@ -2462,7 +2466,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     autoStartMicIfGranted();
 
     if ('serviceWorker' in navigator) {
-      var reg = function () { navigator.serviceWorker.register('./sw.js?v=7', { updateViaCache: 'none' }).catch(function () { /* 오프라인 등록 실패 무시 */ }); };
+      var reg = function () { navigator.serviceWorker.register('./sw.js?v=8', { updateViaCache: 'none' }).catch(function () { /* 오프라인 등록 실패 무시 */ }); };
       if (document.readyState === 'complete') reg(); else window.addEventListener('load', reg);
     }
   }

@@ -606,7 +606,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
      ===================================================================== */
   var state = null;
   var runtime = {
-    mic: 'off', manualMicOff: false, selected: null, matched: null, det: null, wrongString: false,
+    mic: 'off', manualMicOff: false, suspendedByBg: false, micGen: 0, selected: null, matched: null, det: null, wrongString: false,
     freqHist: [], silence: 0, chimeLatch: false, lastChime: 0, chimeCount: 0,
     lastTone: null, toneSource: null, lastRms: 0,
     prevRms: 0, attackMask: 0, anchorFreq: 0, candidate: null, candidateCount: 0,
@@ -618,7 +618,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
   var SILENCE_CLEAR_FRAMES = 14; /* 완전 무음이 이만큼 이어지면 검출 초기화(서스테인 보호) */
   var FRESH_SILENCE_FRAMES = 3;  /* 이만큼(실효 ~100ms) 무음이면 이전 음은 끝난 것으로 보고 새 음 즉시 락 */
   var DISPLAY_EMA_ALPHA = 0.6;   /* 안정 구간 cents 표시 미세 스무딩(첫 락·음 변경 시 즉시 스냅) */
-  var audio = { ctx: null, stream: null, source: null, highpass: null, lowpass: null, analyser: null, rawBuf: null, raf: 0, lastAnalyze: 0, chain: '' };
+  var audio = { ctx: null, stream: null, source: null, highpass: null, lowpass: null, analyser: null, rawBuf: null, raf: 0, lastAnalyze: 0, chain: '', muteTimer: 0 };
 
   /* v2 추적 상태 초기화 (프레임 파이프라인) */
   function resetPipeline() {
@@ -1263,8 +1263,9 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     }).catch(function () { /* 권한 조회 실패는 조용히 무시 — 콘솔 에러 0건 */ });
   }
 
-  function stopMic(manual) {
-    if (manual) runtime.manualMicOff = true;
+  /* 마이크 트랙·분석 노드 정리 — OS에 마이크를 완전히 반납 (stop() 호출) */
+  function releaseMicResources() {
+    if (audio.muteTimer) { try { clearTimeout(audio.muteTimer); } catch (e0) { /* 무시 */ } audio.muteTimer = 0; }
     if (audio.raf) { try { cancelAnimationFrame(audio.raf); } catch (e) { /* 무시 */ } audio.raf = 0; }
     if (audio.source) { try { audio.source.disconnect(); } catch (e) { /* 무시 */ } audio.source = null; }
     if (audio.highpass) { try { audio.highpass.disconnect(); } catch (e) { /* 무시 */ } audio.highpass = null; }
@@ -1272,7 +1273,10 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     if (audio.stream) {
       try {
         var tracks = audio.stream.getTracks ? audio.stream.getTracks() : [];
-        for (var i = 0; i < tracks.length; i++) { try { tracks[i].stop(); } catch (e2) { /* 무시 */ } }
+        for (var i = 0; i < tracks.length; i++) {
+          try { tracks[i].onended = null; tracks[i].onmute = null; tracks[i].onunmute = null; } catch (e1) { /* 무시 */ }
+          try { tracks[i].stop(); } catch (e2) { /* 무시 */ }
+        }
       } catch (e) { /* 무시 */ }
       audio.stream = null;
     }
@@ -1282,7 +1286,117 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     resetPipeline();
     runtime.det = null;
     runtime.matched = null;
+  }
+
+  function stopMic(manual) {
+    if (manual) runtime.manualMicOff = true;
+    runtime.suspendedByBg = false;
+    runtime.micGen++;
+    releaseMicResources();
     setMicStatus('off');
+  }
+
+  /* 다른 앱 전환·화면 잠금(visibilitychange hidden / pagehide) 시 마이크를 즉시 반납.
+     사용자가 직접 끈 상태(manualMicOff)는 건드리지 않는다. */
+  function suspendMicForBackground() {
+    if (runtime.manualMicOff) return;
+    if (runtime.mic !== 'on' && runtime.mic !== 'requesting') return;
+    runtime.suspendedByBg = true; /* 복귀 시 자동 재연결 대상 */
+    runtime.micGen++;             /* 진행 중인 getUserMedia 결과를 무효화 */
+    releaseMicResources();
+    if (audio.ctx && typeof audio.ctx.suspend === 'function' && audio.ctx.state === 'running') {
+      try {
+        var pr = audio.ctx.suspend();
+        if (pr && typeof pr.catch === 'function') pr.catch(function () { /* 무시 */ });
+      } catch (e) { /* 무시 */ }
+    }
+    setMicStatus('off');
+  }
+
+  function micStreamHealthy() {
+    if (!audio.stream) return false;
+    try {
+      var tracks = audio.stream.getTracks ? audio.stream.getTracks() : [];
+      if (!tracks.length) return false;
+      for (var i = 0; i < tracks.length; i++) {
+        if (tracks[i].readyState !== 'live') return false;
+        if (tracks[i].muted) return false;
+      }
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /* OS가 마이크를 회수(track ended)했을 때 상태를 깔끔히 off로 정리 — 복귀 시 자동 재연결 대상 */
+  function onMicTrackLost(track) {
+    if (runtime.mic !== 'on') return;
+    if (track && audio.stream) {
+      try {
+        var cur = audio.stream.getTracks ? audio.stream.getTracks() : [];
+        var mine = false;
+        for (var i = 0; i < cur.length; i++) if (cur[i] === track) mine = true;
+        if (!mine) return; /* 이미 교체된 옛 트랙의 이벤트는 무시 */
+      } catch (e) { /* 무시 */ }
+    }
+    runtime.micGen++;
+    runtime.suspendedByBg = !runtime.manualMicOff;
+    releaseMicResources();
+    setMicStatus('off');
+  }
+
+  /* track.onmute — 잠깐의 mute는 지켜보고, 지속되면 끊긴 것으로 보고 정리 */
+  function onMicTrackMute(track) {
+    if (runtime.mic !== 'on') return;
+    if (audio.muteTimer) { try { clearTimeout(audio.muteTimer); } catch (e0) { /* 무시 */ } }
+    audio.muteTimer = setTimeout(function () {
+      audio.muteTimer = 0;
+      if (runtime.mic !== 'on') return;
+      if (track && track.readyState === 'live' && !track.muted) return;
+      onMicTrackLost(track);
+    }, 800);
+  }
+
+  /* 직전 세션에서 이미 허용돼 마이크가 켜져 있던 상태(suspendedByBg)의 재연결.
+     permissions.query가 'granted'가 아니거나 미지원이어도 시도하되, 명시적 'denied'만 재시도하지 않음 */
+  function attemptMicReconnect() {
+    if (!micCanUse() || runtime.manualMicOff) return;
+    if (document.visibilityState !== 'visible') return;
+    if (runtime.mic === 'on' || runtime.mic === 'requesting') return;
+    if (!runtime.suspendedByBg) return;
+    if (!(navigator.permissions && navigator.permissions.query)) { startMic(false); return; }
+    var req;
+    try { req = navigator.permissions.query({ name: 'microphone' }); } catch (e) { startMic(false); return; }
+    if (!req || typeof req.then !== 'function') { startMic(false); return; }
+    req.then(function (status) {
+      var st = status && status.state;
+      if (st === 'denied') {
+        runtime.suspendedByBg = false;
+        if (runtime.mic === 'off' && !runtime.manualMicOff) setMicStatus('denied', MIC_DENIED_MSG);
+        return;
+      }
+      if (document.visibilityState !== 'visible' || runtime.manualMicOff) return;
+      if (runtime.mic === 'on' || runtime.mic === 'requesting') return;
+      if (!runtime.suspendedByBg) return;
+      startMic(false);
+    }).catch(function () {
+      if (document.visibilityState === 'visible' && !runtime.manualMicOff && runtime.suspendedByBg && runtime.mic !== 'on' && runtime.mic !== 'requesting') startMic(false);
+    });
+  }
+
+  /* 포그라운드 복귀(visibilitychange visible / pageshow / focus) 시 자동 재연결 */
+  function resumeMicFromBackground() {
+    if (document.visibilityState !== 'visible') return;
+    if (runtime.manualMicOff || !micCanUse()) return;
+    resumeAudioQuiet();
+    if (runtime.mic === 'requesting') return;
+    if (runtime.mic === 'on') {
+      if (micStreamHealthy() && !runtime.suspendedByBg) return; /* 살아 있으면 그대로 유지 */
+      runtime.micGen++;
+      runtime.suspendedByBg = true;
+      releaseMicResources();
+      setMicStatus('off');
+    }
+    if (runtime.suspendedByBg) { attemptMicReconnect(); return; }
+    autoStartMicIfGranted();
   }
 
   async function startMic(fromUser) {
@@ -1293,15 +1407,41 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       return;
     }
     ensureAudio(); /* 탭 제스처 안에서 오디오 잠금 해제 */
+    var gen = ++runtime.micGen;
     setMicStatus('requesting');
     try {
       var stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
         video: false
       });
+      if (gen !== runtime.micGen) {
+        /* 대기 중 백그라운드 전환·수동 끄기로 세션이 바뀌면 받은 스트림을 즉시 반납 */
+        try {
+          var stale = stream.getTracks ? stream.getTracks() : [];
+          for (var si = 0; si < stale.length; si++) { try { stale[si].stop(); } catch (e0) { /* 무시 */ } }
+        } catch (e1) { /* 무시 */ }
+        return;
+      }
       var ctx = ensureAudio();
-      if (!ctx) throw new Error('audio-unavailable');
+      if (!ctx) {
+        try {
+          var orphan = stream.getTracks ? stream.getTracks() : [];
+          for (var oi = 0; oi < orphan.length; oi++) { try { orphan[oi].stop(); } catch (e2) { /* 무시 */ } }
+        } catch (e3) { /* 무시 */ }
+        throw new Error('audio-unavailable');
+      }
       audio.stream = stream;
+      /* OS가 마이크를 뺏어도(track ended) 상태를 정리하고 복귀 시 재연결되도록 이벤트 연결 */
+      try {
+        var atracks = stream.getAudioTracks ? stream.getAudioTracks() : (stream.getTracks ? stream.getTracks() : []);
+        for (var ti = 0; ti < atracks.length; ti++) {
+          (function (tr) {
+            tr.onended = function () { onMicTrackLost(tr); };
+            tr.onmute = function () { onMicTrackMute(tr); };
+            tr.onunmute = function () { if (audio.muteTimer) { try { clearTimeout(audio.muteTimer); } catch (e0) { /* 무시 */ } audio.muteTimer = 0; } };
+          })(atracks[ti]);
+        }
+      } catch (e4) { /* 무시 */ }
       audio.source = ctx.createMediaStreamSource(stream);
       /* v2 사전 대역통과 필터 체인: source → highpass → lowpass → analyser */
       audio.highpass = ctx.createBiquadFilter();
@@ -1323,12 +1463,15 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       audio.lowpass.connect(audio.analyser);
       audio.chain = 'source>highpass>lowpass>analyser';
       runtime.mic = 'on';
+      runtime.suspendedByBg = false;
       resetPipeline();
       hideBanner();
       updateMicChip();
       updateMeterAndStatus();
       startLoop();
     } catch (err) {
+      if (gen !== runtime.micGen) return; /* 대기 중 백그라운드 전환 등으로 무효화된 요청 */
+      runtime.suspendedByBg = false;
       var nm = err && err.name ? err.name : '';
       var text;
       if (nm === 'NotAllowedError' || nm === 'SecurityError' || nm === 'PermissionDeniedError') {
@@ -2313,7 +2456,8 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
       holdGate: openG * 0.45,
       activeGate: runtime.det ? openG * 0.45 : openG,
       config: analysisConfig(),
-      filters: filterInfo()
+      filters: filterInfo(),
+      tracks: (audio.stream && audio.stream.getTracks ? audio.stream.getTracks() : []).map(function (t) { return { readyState: t.readyState, muted: !!t.muted, enabled: !!t.enabled }; })
     };
   }
 
@@ -2330,7 +2474,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     getTuning: function () { return INSTRUMENTS[state.instrument].chromatic ? null : currentTuning(); },
     getRuntime: function () {
       return {
-        mic: runtime.mic, manualMicOff: runtime.manualMicOff, selected: runtime.selected, matched: runtime.matched,
+        mic: runtime.mic, manualMicOff: runtime.manualMicOff, suspendedByBg: runtime.suspendedByBg, selected: runtime.selected, matched: runtime.matched,
         det: runtime.det ? JSON.parse(JSON.stringify(runtime.det)) : null,
         audioState: audioState(), lastTone: runtime.lastTone, chimeCount: runtime.chimeCount,
         micInfo: micInfo(), wakeLock: wakeLockInfo()
@@ -2445,28 +2589,22 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
 
     /* 첫 제스처 1회에 잠긴 AudioContext 재개 + 앱으로 돌아올 때 재개/재연결 */
     armGestureResume();
+    /* 백그라운드 진입 시 마이크 즉시 반납 · 복귀 시 자동 재연결 */
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState !== 'visible') return;
-      if (runtime.manualMicOff || !micCanUse()) return;
-      resumeAudioQuiet();
-      if (runtime.mic === 'on') {
-        var live = false;
-        try {
-          var tracks = audio.stream && audio.stream.getTracks ? audio.stream.getTracks() : [];
-          live = tracks.length > 0;
-          for (var i = 0; i < tracks.length; i++) if (tracks[i].readyState !== 'live') live = false;
-        } catch (e) { live = false; }
-        if (live) return; /* 살아 있으면 그대로 유지 */
-        runtime.mic = 'off'; /* 트랙이 끊겼으면 재연결 */
-      }
-      if (runtime.mic !== 'requesting') autoStartMicIfGranted();
+      if (document.visibilityState === 'visible') resumeMicFromBackground();
+      else suspendMicForBackground();
     });
+    document.addEventListener('pagehide', function () { suspendMicForBackground(); });
+    document.addEventListener('pageshow', function (e) {
+      if ((e && e.persisted) || runtime.suspendedByBg) resumeMicFromBackground();
+    });
+    window.addEventListener('focus', function () { resumeMicFromBackground(); });
 
     /* 앱 실행 시 자동 마이크 시작 — 권한이 이미 'granted'인 기기만 */
     autoStartMicIfGranted();
 
     if ('serviceWorker' in navigator) {
-      var reg = function () { navigator.serviceWorker.register('./sw.js?v=8', { updateViaCache: 'none' }).catch(function () { /* 오프라인 등록 실패 무시 */ }); };
+      var reg = function () { navigator.serviceWorker.register('./sw.js?v=9', { updateViaCache: 'none' }).catch(function () { /* 오프라인 등록 실패 무시 */ }); };
       if (document.readyState === 'complete') reg(); else window.addEventListener('load', reg);
     }
   }

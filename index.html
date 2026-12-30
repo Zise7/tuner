@@ -38,8 +38,6 @@ body {
   touch-action: manipulation;
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
-  user-select: none;
-  -webkit-user-select: none;
 }
 input, textarea { user-select: text; -webkit-user-select: text; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
@@ -341,6 +339,16 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
 .sens-labels { display: flex; justify-content: space-between; font-size: 10.5px; color: #7E858F; margin-top: -2px; }
 .done-btn { width: 100%; height: 46px; border-radius: 14px; background: var(--mint); color: #04281C; font-weight: 800; font-size: 14px; margin-top: 14px; }
 .foot-note { text-align: center; font-size: 11px; color: #6E757F; padding: 12px 0 2px; line-height: 1.5; }
+
+/* ===== 누르는 요소만 꾹 누르기 글자 드래그 방지 =====
+   버튼·스위치·줄 버튼·튜닝/카포 선택 같은 '버튼 형식' 컨트롤에만 적용한다.
+   헤드스톡·음계 휠 그림(#hsSvg)은 버튼들의 판이므로 통째로 막고,
+   안내 문구·입력칸(input)·시트 설명은 그대로 선택·복사된다. */
+button,[role="button"],summary,.switch,.icon-btn,.inst-btn,.capo-btn,.seg button,.pill,.mic-chip,.bn-close,
+.close-btn,.inst-item,.tuning-chip,.capo-cell,.step-btn,.reset-btn,.done-btn,.string-btn,.string-btn text,
+#hsSvg{
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;
+}
 </style>
 </head>
 <body>
@@ -2604,7 +2612,7 @@ button:focus-visible { outline: 2px solid rgba(0,214,143,.7); outline-offset: 2p
     autoStartMicIfGranted();
 
     if ('serviceWorker' in navigator) {
-      var reg = function () { navigator.serviceWorker.register('./sw.js?v=10', { updateViaCache: 'none' }).catch(function () { /* 오프라인 등록 실패 무시 */ }); };
+      var reg = function () { navigator.serviceWorker.register('./sw.js?v=11', { updateViaCache: 'none' }).catch(function () { /* 오프라인 등록 실패 무시 */ }); };
       if (document.readyState === 'complete') reg(); else window.addEventListener('load', reg);
     }
   }

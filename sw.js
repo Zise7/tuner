@@ -1,6 +1,6 @@
 /* 튜너 PWA — 오프라인 서비스 워커
    HTML(문서 이동)·매니페스트(*.webmanifest)는 network-first + 캐시 fallback, 아이콘은 cache-first. */
-var CACHE_NAME = 'tuner-pwa-v9';
+var CACHE_NAME = 'tuner-pwa-v10';
 var ASSETS = [
   './',
   './index.html',
@@ -30,6 +30,15 @@ self.addEventListener('activate', function (event) {
   );
 });
 
+/* 항상 네트워크에서 최신본을 받는다 — HTTP 캐시도 쓰지 않는다(cache: 'no-store'). */
+function fetchFresh(req, url) {
+  try {
+    return fetch(new Request(req, { cache: 'no-store' }));
+  } catch (e) {
+    return fetch(url.href, { cache: 'no-store', credentials: 'same-origin' });
+  }
+}
+
 self.addEventListener('fetch', function (event) {
   var req = event.request;
   if (req.method !== 'GET') return;
@@ -46,7 +55,7 @@ self.addEventListener('fetch', function (event) {
       ? (url.pathname.indexOf('/manifest-v7.') !== -1 ? './manifest-v7.webmanifest?v=7' : './manifest.webmanifest?v=7')
       : './index.html';
     event.respondWith(
-      fetch(req).then(function (res) {
+      fetchFresh(req, url).then(function (res) {
         if (!(res && res.ok)) return res;
         var copy = res.clone();
         return caches.open(CACHE_NAME).then(function (cache) {

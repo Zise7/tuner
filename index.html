@@ -709,16 +709,29 @@ button,[role="button"],summary,.switch,.icon-btn,.inst-btn,.capo-btn,.seg button
   }
   /* 다른 탭이 설정을 저장하면(storage) 이 탭의 메모리 상태도 그 값으로 맞춘다.
      지금 입력칸에 포커스가 있으면 화면은 다시 그리지 않는다(포커스·커서 보호) — 상태만 최신으로 둔다. */
+  var extUiPending = false;
   function applyExternalState(rawStr) {
     state = loadState(rawStr);
     var ae = document.activeElement;
-    if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName || '')) return;
+    if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName || '')) { extUiPending = true; return; }
+    extUiPending = false;
     syncSettingsUI();
     render();
   }
   window.addEventListener('storage', function (e) {
     if (!e || e.key !== STORAGE_KEY || !e.newValue) return;
     applyExternalState(e.newValue);
+  });
+  /* 입력칸 포커스 중 건너뛴 외부 설정 반영을 포커스가 빠진 뒤 화면·입력칸에 다시 맞춘다 */
+  document.addEventListener('focusout', function () {
+    if (!extUiPending) return;
+    setTimeout(function () {
+      var ae2 = document.activeElement;
+      if (!extUiPending || (ae2 && /^(INPUT|TEXTAREA|SELECT)$/.test(ae2.tagName || ''))) return;
+      extUiPending = false;
+      syncSettingsUI();
+      render();
+    }, 0);
   });
 
   /* 현재 목표 음들 (카포·12현 옥타브 토글·A4 반영) */
@@ -2625,7 +2638,7 @@ button,[role="button"],summary,.switch,.icon-btn,.inst-btn,.capo-btn,.seg button
     autoStartMicIfGranted();
 
     if ('serviceWorker' in navigator) {
-      var reg = function () { navigator.serviceWorker.register('./sw.js?v=12', { updateViaCache: 'none' }).catch(function () { /* 오프라인 등록 실패 무시 */ }); };
+      var reg = function () { navigator.serviceWorker.register('./sw.js?v=13', { updateViaCache: 'none' }).catch(function () { /* 오프라인 등록 실패 무시 */ }); };
       if (document.readyState === 'complete') reg(); else window.addEventListener('load', reg);
     }
   }
